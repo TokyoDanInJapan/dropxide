@@ -1,0 +1,57 @@
+[preset00]
+MILKDROP_PRESET_VERSION=201
+PSVERSION=3
+PSVERSION_WARP=3
+PSVERSION_COMP=3
+fRating=5.000
+fWaveAlpha=0.000
+fDecay=0.980
+zoom=1.000
+warp=0.000
+per_frame_init_1=walk = 0.6;
+per_frame_1=// a beat is bass well above its recent level
+per_frame_2=dt = min(60/fps, 4);
+per_frame_3=level = level + (bass - level)*(1 - pow(0.96, dt));
+per_frame_4=beat = above(bass, level*1.25 + 0.1)*above(time, last + 0.25);
+per_frame_5=last = if(beat, time, last);
+per_frame_6=pulse = max(pulse*pow(0.9, dt), beat);
+per_frame_7=// sway to and fro just outside the heart of the Mandelbrot set, where Julia sets are richest
+per_frame_8=walk = walk + (0.04 + 0.08*mid_att)/fps;
+per_frame_9=at = 3.14159 + 1.5*sin(walk);
+per_frame_10=q1 = 1.02*(0.5*cos(at) - 0.25*cos(2*at)); q2 = 1.02*(0.5*sin(at) - 0.25*sin(2*at));
+per_frame_11=q3 = pulse;
+per_frame_12=q4 = 1.25 + 0.25*sin(time*0.17) - 0.08*pulse;
+per_frame_13=q5 = time*0.05;
+warp_1=`// each frame adds a new fractal over the smoke of the last ones
+warp_2=`shader_body
+warp_3=`{
+warp_4=`    float2 z = (uv_orig - 0.5)*aspect.xy*2*q4;
+warp_5=`    z = float2(z.x*cos(q5) - z.y*sin(q5), z.x*sin(q5) + z.y*cos(q5));
+warp_6=`    float n = 0, trap = 10;
+warp_7=`    for (int i = 0; i < 28; i++)
+warp_8=`    {
+warp_9=`        if (dot(z, z) < 16)
+warp_10=`        {
+warp_11=`            z = float2(z.x*z.x - z.y*z.y, 2*z.x*z.y) + float2(q1, q2);
+warp_12=`            trap = min(trap, dot(z, z));
+warp_13=`            n += 1;
+warp_14=`        }
+warp_15=`    }
+warp_16=`    float smooth_n = n + 1 - log2(max(log2(max(dot(z, z), 1.01))*0.5, 0.01));
+warp_17=`    float t = saturate(smooth_n/40);
+warp_18=`    float3 sky = 0.5 + 0.5*cos(6.2832*(sqrt(t)*2.2 + float3(0.55, 0.65, 0.80)) + time*0.2);
+warp_19=`    sky *= smoothstep(0.0, 0.12, t);
+warp_20=`    // points that never escape show rings that travel inwards, brighter on the beat
+warp_21=`    float3 core = float3(1.0, 0.70, 0.38)*(0.10 + (0.6 + 0.5*q3)*pow(0.5 + 0.5*cos(sqrt(trap)*24 - time), 4));
+warp_22=`    sky = lerp(sky, core, step(27.5, n));
+warp_23=`    float2 push = (GetBlur2(uv_orig).xy - GetBlur2(uv_orig).yz)*0.02;
+warp_24=`    float3 old = tex2D(sampler_main, (uv_orig - 0.5)*(0.985 - 0.02*q3) + 0.5 + push).xyz;
+warp_25=`    ret = lerp(old*0.975, sky, 0.13 + 0.15*q3);
+warp_26=`}
+comp_1=`shader_body
+comp_2=`{
+comp_3=`    ret = tex2D(sampler_main, uv).xyz;
+comp_4=`    ret += (ret - GetBlur1(uv))*0.8;
+comp_5=`    ret += GetBlur3(uv)*0.25;
+comp_6=`    ret *= 1.1 - 0.5*dot(uv - 0.5, uv - 0.5)*2;
+comp_7=`}

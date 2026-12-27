@@ -22,6 +22,23 @@ Classic mode matches MilkDrop's drawing and is the default. Tick **Enhanced**, o
 
 Some presets have a warp shader that compares pixels, or uses a blurred copy of the picture. Their patterns depend on the resolution, so these presets stay at the normal one. The few that also round colours to steps keep Classic's jagged lines, because their patterns grow from them. Presets that run below 50 frames per second for two seconds also return to it.
 
+### Built-in presets
+
+Ten of the presets were made for MilkDroxide. Each shows a different side of what MilkDrop presets can do:
+
+| Preset | Features |
+| --- | --- |
+| Borealis | 2D noise, `hue_shader` and a composite shader that adds a reflection |
+| Cloud Tunnel | 3D noise and a loop in the warp shader |
+| Firefly Physics | 512 dots that keep their position and speed in `megabuf`, with motion vectors |
+| Folded Glass | A kaleidoscope whose mirrors change with the mid notes |
+| Fractal Weather | A Julia set with feedback |
+| Hall of Lanterns | Repeated shapes that contain the whole picture |
+| Iron Garden | Repeated shapes, lit as liquid metal |
+| Millennium | MilkDrop 1 features only: waves, video echo, borders and per-pixel equations |
+| Spectrum Reef | Custom waves that follow the sound's spectrum |
+| Tide Pool | Patterns that grow from blurred copies of the picture |
+
 ### Equations
 
 Presets control their motion with small programs. The page compiles these to WebAssembly as each preset loads, so that presets with long equations run faster. If that fails, it interprets them instead and says so.
