@@ -24,7 +24,7 @@ Some presets have a warp shader that compares pixels, or uses a blurred copy of 
 
 ### Built-in presets
 
-Ten of the presets were made for MilkDroxide. Each shows a different side of what MilkDrop presets can do:
+The page comes with ten presets made for MilkDroxide, and starts with one of them at random. Each shows a different side of what MilkDrop presets can do:
 
 | Preset | Features |
 | --- | --- |

@@ -224,7 +224,7 @@ async function start() {
     player.set_enhanced($("enhanced").checked);
     if (query.has("glow")) $("glow").checked = true;
     setGlow();
-    show(presets.has(query.get("preset")) ? query.get("preset") : names[0]);
+    show(presets.has(query.get("preset")) ? query.get("preset") : names[Math.floor(Math.random() * names.length)]);
     previous = performance.now();
     requestAnimationFrame(tick);
   } catch (e) {
