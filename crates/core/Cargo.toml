@@ -1,0 +1,19 @@
+[package]
+name = "milkdroxide-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+# for compiling equations to WebAssembly
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.108"
+wasm-bindgen = "0.2.131"
+wasm-bindgen-futures = "0.4.81"
+
+[dev-dependencies]
+naga = { version = "31.0.1", features = ["wgsl-in"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,784 @@
+//! Draws [`Frame`]s with WebGPU.
+
+mod custom;
+mod glow;
+
+pub use custom::Programs;
+
+use bytemuck::{Pod, Zeroable};
+use custom::Resources;
+use glow::Glow;
+use milkdroxide_core::engine::{Frame, Shaders};
+use milkdroxide_core::geometry::{Batch, Kind, Vertex};
+use std::future::Future;
+use std::mem::size_of;
+use std::ops::Range;
+
+const FEEDBACK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// How bright, as a multiple of white, the picture may get before glow is added.
+const HIGHEST: f64 = 4.0;
+/// What Enhanced mode passes to [`Renderer::set_detail`].
+pub const ENHANCED_DETAIL: f32 = 2.0;
+/// Extra detail stops here, at the size of a 4K screen, to limit the GPU's work.
+const MAX_DETAILED_PIXELS: f32 = 3840.0 * 2160.0;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Params {
+    corners: [[f32; 4]; 4],
+    decay: f32,
+    gamma: f32,
+    echo_zoom: f32,
+    echo_alpha: f32,
+    echo_orient: u32,
+    filters: u32,
+    detail: f32,
+    pad: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct GpuVertex([f32; 9]);
+
+impl From<&Vertex> for GpuVertex {
+    fn from(v: &Vertex) -> Self {
+        let ([x, y], [s, t], [r, g, b, a]) = (v.pos, v.uv, v.rgba);
+        Self([x, y, s, t, r, g, b, a, v.radius])
+    }
+}
+
+struct DrawPipelines {
+    /// Indexed by [`Kind`], then by whether blending is additive.
+    by_kind: [[wgpu::RenderPipeline; 2]; 4],
+}
+
+/// The two feedback textures, and bind groups for reading each of them.
+struct Targets {
+    views: [wgpu::TextureView; 2],
+    /// Indexed by texture, then by whether sampling wraps.
+    groups: [[wgpu::BindGroup; 2]; 2],
+}
+
+/// A buffer that is reused every frame and grows when needed.
+struct Growable {
+    buffer: wgpu::Buffer,
+    usage: wgpu::BufferUsages,
+}
+
+impl Growable {
+    fn new(device: &wgpu::Device, usage: wgpu::BufferUsages, size: u64) -> Self {
+        let usage = usage | wgpu::BufferUsages::COPY_DST;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size,
+            usage,
+            mapped_at_creation: false,
+        });
+        Self { buffer, usage }
+    }
+
+    fn write(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8]) {
+        if data.len() as u64 > self.buffer.size() {
+            self.buffer.destroy();
+            *self = Self::new(device, self.usage, (data.len() as u64).next_power_of_two());
+        }
+        if !data.is_empty() {
+            queue.write_buffer(&self.buffer, 0, data);
+        }
+    }
+}
+
+pub struct Renderer {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    layout: wgpu::BindGroupLayout,
+    samplers: [wgpu::Sampler; 2],
+    params: wgpu::Buffer,
+    warp: wgpu::RenderPipeline,
+    draw: DrawPipelines,
+    /// For drawing on the output, then for drawing on the glow's scene.
+    composite: [wgpu::RenderPipeline; 2],
+    copy: wgpu::RenderPipeline,
+    /// Vertices drawn before the warp, for the warp, and after it.
+    vertices: [Growable; 3],
+    /// Triangles of the warp mesh: first all of them, for this grid, and then
+    /// those of each preset while one replaces another.
+    indices: Growable,
+    grid: [usize; 2],
+    /// The size presets see, which is also the size of the output.
+    size: [u32; 2],
+    /// How many pixels the feedback textures have for each of those, each way:
+    /// as asked for, and as used.
+    wanted_detail: f32,
+    detail: f32,
+    targets: Targets,
+    /// Which texture holds the previous frame.
+    previous: usize,
+    output: wgpu::TextureFormat,
+    glow: Option<Glow>,
+    /// The format and range of the output while [`Self::glow`] is on.
+    glow_output: (wgpu::TextureFormat, bool),
+    resources: Resources,
+    programs: Programs,
+    /// Shaders of the preset being replaced, while that goes on.
+    old: Option<Programs>,
+}
+
+/// Build a pipeline from two entry points of the shared shader module.
+struct Builder<'a> {
+    device: &'a wgpu::Device,
+    module: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+}
+
+impl Builder<'_> {
+    /// Build one pipeline to draw the finished picture on `output`, and one to
+    /// draw it with brighter highlights for [`glow`].
+    fn composites(
+        &self,
+        vs: &str,
+        fs: &str,
+        output: wgpu::TextureFormat,
+    ) -> [wgpu::RenderPipeline; 2] {
+        [(output, 1.0), (FEEDBACK, HIGHEST)].map(|(format, highest)| {
+            self.build_with(
+                (vs, fs),
+                &[Some(mesh_layout())],
+                wgpu::PrimitiveTopology::TriangleList,
+                format,
+                Some(blend(false)),
+                &[("highest", highest)],
+            )
+        })
+    }
+
+    fn build(
+        &self,
+        entries: (&str, &str),
+        buffers: &[Option<wgpu::VertexBufferLayout>],
+        topology: wgpu::PrimitiveTopology,
+        format: wgpu::TextureFormat,
+        blend: Option<wgpu::BlendState>,
+    ) -> wgpu::RenderPipeline {
+        self.build_with(entries, buffers, topology, format, blend, &[])
+    }
+
+    fn build_with(
+        &self,
+        (vs, fs): (&str, &str),
+        buffers: &[Option<wgpu::VertexBufferLayout>],
+        topology: wgpu::PrimitiveTopology,
+        format: wgpu::TextureFormat,
+        blend: Option<wgpu::BlendState>,
+        constants: &[(&str, f64)],
+    ) -> wgpu::RenderPipeline {
+        self.device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(fs),
+                layout: Some(&self.layout),
+                vertex: wgpu::VertexState {
+                    module: &self.module,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.module,
+                    entry_point: Some(fs),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants,
+                        ..Default::default()
+                    },
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+    }
+}
+
+fn blend(additive: bool) -> wgpu::BlendState {
+    let part = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::SrcAlpha,
+        dst_factor: if additive {
+            wgpu::BlendFactor::One
+        } else {
+            wgpu::BlendFactor::OneMinusSrcAlpha
+        },
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: part,
+        // keep the picture itself opaque
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
+}
+
+/// The layout for a pass that reads one texture and one set of parameters.
+fn simple_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: None,
+        entries: &[
+            wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, ty)| wgpu::BindGroupLayoutEntry {
+            binding: i as u32,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        })
+        .collect::<Vec<_>>(),
+    })
+}
+
+fn simple_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+    params: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    let resources = [
+        wgpu::BindingResource::TextureView(view),
+        wgpu::BindingResource::Sampler(sampler),
+        params.as_entire_binding(),
+    ];
+    let mut binding = 0..;
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout,
+        entries: &resources.map(|resource| wgpu::BindGroupEntry {
+            binding: binding.next().unwrap(),
+            resource,
+        }),
+    })
+}
+
+/// A texture to draw on and then read. It starts black, as WebGPU guarantees.
+fn target(device: &wgpu::Device, label: &str, [width, height]: [u32; 2]) -> wgpu::TextureView {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FEEDBACK,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    texture.create_view(&Default::default())
+}
+
+/// A warp mesh vertex, then how opaque the layer is there.
+type MeshPoint = [f32; 5];
+
+/// Index the mesh's triangles, leaving out cells with nothing to show.
+fn triangles([gx, gy]: [usize; 2], shown: impl Fn(usize) -> bool) -> Vec<u32> {
+    let mut out = Vec::with_capacity(gx * gy * 6);
+    for y in 0..gy {
+        for x in 0..gx {
+            let a = y * (gx + 1) + x;
+            let c = a + gx + 1;
+            let corners = [a, a + 1, c, a + 1, c + 1, c];
+            if corners.iter().any(|&i| shown(i)) {
+                out.extend(corners.map(|i| i as u32));
+            }
+        }
+    }
+    out
+}
+
+/// Triangles to draw from the mesh buffers, and where their vertices start.
+type Layer = (Range<u32>, i32);
+
+fn mesh_layout() -> wgpu::VertexBufferLayout<'static> {
+    const PARTS: [wgpu::VertexAttribute; 3] =
+        wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32];
+    wgpu::VertexBufferLayout {
+        array_stride: size_of::<MeshPoint>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &PARTS,
+    }
+}
+
+impl Renderer {
+    /// `output` is the format of the views later passed to [`Renderer::render`].
+    /// It must not be an sRGB format: presets work in display values.
+    pub fn new(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        output: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        let layout = simple_layout(&device);
+        let b = Builder {
+            device: &device,
+            module: device.create_shader_module(wgpu::include_wgsl!("shaders.wgsl")),
+            layout: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            }),
+        };
+        use wgpu::PrimitiveTopology::{LineList, TriangleList};
+        let verts = wgpu::VertexBufferLayout {
+            array_stride: size_of::<GpuVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32],
+        };
+        let draw = |fs, topology| {
+            [false, true].map(|additive| {
+                let buffers = [Some(verts.clone())];
+                b.build(
+                    ("draw_vs", fs),
+                    &buffers,
+                    topology,
+                    FEEDBACK,
+                    Some(blend(additive)),
+                )
+            })
+        };
+        let draw = DrawPipelines {
+            by_kind: [
+                draw("fill_fs", TriangleList),
+                draw("textured_fs", TriangleList),
+                draw("fill_fs", LineList),
+                draw("smooth_fs", TriangleList),
+            ],
+        };
+        let warp = b.build(
+            ("warp_vs", "warp_fs"),
+            &[Some(mesh_layout())],
+            TriangleList,
+            FEEDBACK,
+            Some(blend(false)),
+        );
+        let composite = b.composites("screen_vs", "composite_fs", output);
+        let copy = b.build(("copy_vs", "copy_fs"), &[], TriangleList, FEEDBACK, None);
+        let samplers = [wgpu::AddressMode::ClampToEdge, wgpu::AddressMode::Repeat].map(|mode| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                address_mode_u: mode,
+                address_mode_v: mode,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            })
+        });
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("params"),
+            size: size_of::<Params>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let vertices = [0; 3].map(|_| Growable::new(&device, wgpu::BufferUsages::VERTEX, 1 << 16));
+        let indices = Growable::new(&device, wgpu::BufferUsages::INDEX, 1 << 16);
+        let size = Self::limit(&device, [width, height]);
+        let targets = Self::targets(&device, &layout, &samplers, &params, size);
+        let mut resources = Resources::new(&device, &queue);
+        resources.resize(&device, size, &targets.views);
+        Self {
+            device,
+            queue,
+            layout,
+            samplers,
+            params,
+            warp,
+            draw,
+            composite,
+            copy,
+            vertices,
+            indices,
+            grid: [0; 2],
+            size,
+            wanted_detail: 1.0,
+            detail: 1.0,
+            targets,
+            previous: 0,
+            output,
+            glow: None,
+            glow_output: (output, false),
+            resources,
+            programs: Programs::default(),
+            old: None,
+        }
+    }
+
+    fn targets(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        samplers: &[wgpu::Sampler; 2],
+        params: &wgpu::Buffer,
+        size: [u32; 2],
+    ) -> Targets {
+        let views = [0, 1].map(|_| target(device, "feedback", size));
+        let groups = [&views[0], &views[1]].map(|view| {
+            [&samplers[0], &samplers[1]].map(|s| simple_group(device, layout, view, s, params))
+        });
+        Targets { views, groups }
+    }
+
+    fn limit(device: &wgpu::Device, size: [u32; 2]) -> [u32; 2] {
+        size.map(|s| s.clamp(1, device.limits().max_texture_dimension_2d))
+    }
+
+    pub fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+    pub fn queue(&self) -> &wgpu::Queue {
+        &self.queue
+    }
+    /// The picture size, after limiting it to what the GPU supports.
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
+    /// Change the picture size. The picture so far is stretched to fit.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        let size = Self::limit(&self.device, [width, height]);
+        if self.size != size {
+            self.size = size;
+            self.rebuild();
+            if self.glow.is_some() {
+                self.set_glow(Some(self.glow_output));
+            }
+        }
+    }
+
+    /// Make bright parts of the picture glow, or stop. While this is on, views
+    /// passed to [`Renderer::render`] must have the format given here. The flag
+    /// says that they show sRGB values above 1 as brighter than white.
+    pub fn set_glow(&mut self, output: Option<(wgpu::TextureFormat, bool)>) {
+        self.glow = output.map(|(format, hdr)| {
+            self.glow_output = (format, hdr);
+            Glow::new(&self.device, &self.queue, format, self.size, hdr)
+        });
+    }
+
+    /// Feed the picture back at up to `detail` times the output size each way.
+    /// Presets still see the output size, so that what they measure in pixels
+    /// keeps its proportions. 1 is what MilkDrop does. It stays at 1 for presets
+    /// whose patterns grow from single pixels.
+    pub fn set_detail(&mut self, detail: f32) {
+        self.wanted_detail = detail;
+        self.update_detail();
+    }
+
+    /// The detail in use, after any limits.
+    pub fn detail(&self) -> f32 {
+        self.detail
+    }
+
+    fn update_detail(&mut self) {
+        if self.detail != self.practical_detail() {
+            self.rebuild();
+        }
+    }
+
+    /// Pixels in the feedback textures for each output pixel, each way, after
+    /// limiting it to what is practical.
+    fn practical_detail(&self) -> f32 {
+        if self.programs.fixed_detail || self.old.as_ref().is_some_and(|o| o.fixed_detail) {
+            return 1.0;
+        }
+        let [w, h] = self.size.map(|s| s as f32);
+        let largest = self.device.limits().max_texture_dimension_2d as f32;
+        let most = (MAX_DETAILED_PIXELS / (w * h)).sqrt();
+        self.wanted_detail
+            .min(most)
+            .min(largest / w.max(h))
+            .max(1.0)
+    }
+
+    /// Replace the feedback textures, keeping the picture.
+    fn rebuild(&mut self) {
+        self.detail = self.practical_detail();
+        let inner = self.size.map(|s| (s as f32 * self.detail) as u32);
+        let targets = Self::targets(
+            &self.device,
+            &self.layout,
+            &self.samplers,
+            &self.params,
+            Self::limit(&self.device, inner),
+        );
+        let old = std::mem::replace(&mut self.targets, targets);
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let to = &self.targets.views[self.previous];
+            let mut pass = begin(&mut enc, to, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+            pass.set_pipeline(&self.copy);
+            pass.set_bind_group(0, &old.groups[self.previous][0], &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.queue.submit([enc.finish()]);
+        self.resources
+            .resize(&self.device, self.size, &self.targets.views);
+        self.bind();
+    }
+
+    /// Connect the shaders to the current textures.
+    fn bind(&mut self) {
+        for programs in [Some(&mut self.programs), self.old.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            self.resources
+                .bind(&self.device, programs, &self.targets.views);
+        }
+    }
+
+    /// Build pipelines for a preset's own shaders, ready for
+    /// [`Renderer::set_programs`]. The renderer stays usable meanwhile.
+    /// Also returns a warning for each shader that the GPU refused.
+    pub fn prepare(
+        &self,
+        shaders: &Shaders,
+    ) -> impl Future<Output = (Programs, Vec<String>)> + 'static {
+        custom::prepare(self.device.clone(), self.output, shaders.clone())
+    }
+
+    /// Use these shaders from the next frame on. The picture carries over.
+    pub fn set_programs(&mut self, programs: Programs) {
+        self.programs = programs;
+        self.old = None;
+        self.bind();
+        self.update_detail();
+    }
+
+    /// Change to these shaders gradually. Use this with
+    /// [`Engine::blend_from`](milkdroxide_core::engine::Engine::blend_from),
+    /// whose frames say how far the change has gone.
+    pub fn blend_programs(&mut self, programs: Programs) {
+        let old = std::mem::replace(&mut self.programs, programs);
+        self.old = Some(old);
+        self.bind();
+        self.update_detail();
+    }
+
+    /// Supply an image that presets can read as `sampler_<name>`.
+    pub fn set_image(&mut self, name: &str, size: [u32; 2], rgba: &[u8]) -> Result<(), String> {
+        self.resources
+            .set_image(&self.device, &self.queue, name, size, rgba)?;
+        self.bind();
+        Ok(())
+    }
+
+    /// Images that the current preset reads and nobody has supplied. They look
+    /// black.
+    pub fn missing_images(&self) -> Vec<String> {
+        self.resources.missing(&self.programs)
+    }
+
+    /// Draw the next frame and show it on `output`.
+    pub fn render(&mut self, frame: &Frame, output: &wgpu::TextureView) {
+        if frame.mix.is_empty() && self.old.take().is_some() {
+            self.update_detail();
+        }
+        let c = &frame.composite;
+        let filters = [c.brighten, c.darken, c.solarize, c.invert];
+        let params = Params {
+            corners: c.corners.map(|[r, g, b]| [r, g, b, 1.0]),
+            decay: frame.decay,
+            gamma: c.gamma,
+            echo_zoom: c.echo_zoom,
+            echo_alpha: c.echo_alpha,
+            echo_orient: c.echo_orient,
+            filters: filters.iter().rev().fold(0, |n, f| n << 1 | *f as u32),
+            detail: self.detail,
+            pad: 0,
+        };
+        self.queue
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+        let old = self.old.as_ref();
+        for (programs, values) in [
+            (Some(&self.programs), &frame.uniforms),
+            (old, &frame.old_uniforms),
+        ] {
+            let buffer = programs.and_then(|p| p.uniforms.as_ref());
+            if let (Some(buffer), Some(values)) = (buffer, values) {
+                self.queue
+                    .write_buffer(buffer, 0, bytemuck::cast_slice(&values[..]));
+            }
+        }
+        self.resources.write(&self.queue, &frame.blur);
+
+        // One layer is enough unless a preset is being replaced and at least one
+        // of the two has its own shader for the pass. Settings are already mixed.
+        let points = frame.mesh.iter().map(|[x, y, u, v]| [*x, *y, *u, *v, 1.0]);
+        let mut mesh: Vec<MeshPoint> = points.collect();
+        let count = mesh.len();
+        let every = (frame.grid[0] * frame.grid[1] * 6) as u32;
+        let whole: Layer = (0..every, 0);
+        let [mut below, mut above]: [Layer; 2] = [(0..0, 0), (0..0, count as i32)];
+        // the list of all triangles only changes with the grid
+        let mut list = Vec::new();
+        if self.grid != frame.grid || old.is_some() {
+            list = triangles(frame.grid, |_| true);
+            self.grid = frame.grid;
+        }
+        if old.is_some() {
+            for (i, mix) in frame.mix.iter().enumerate() {
+                let [x, y, u, v, _] = mesh[i];
+                mesh.push([x, y, u, v, *mix]);
+            }
+            // the old preset is opaque, but only drawn where the new one does
+            // not hide it
+            list.extend(triangles(frame.grid, |i| frame.mix[i] < 1.0));
+            below.0 = every..list.len() as u32;
+            list.extend(triangles(frame.grid, |i| frame.mix[i] > 0.0));
+            above.0 = below.0.end..list.len() as u32;
+        }
+        self.indices
+            .write(&self.device, &self.queue, bytemuck::cast_slice(&list));
+        let layers = |pass: fn(&Programs) -> &Option<custom::Pass>| {
+            let new = pass(&self.programs).as_ref();
+            match old.map(|o| pass(o).as_ref()) {
+                Some(old) if old.is_some() || new.is_some() => {
+                    vec![(old, below.clone()), (new, above.clone())]
+                }
+                _ => vec![(new, whole.clone())],
+            }
+        };
+        let [before, after] = [&frame.before_warp, &frame.after_warp].map(|b| {
+            b.vertices
+                .iter()
+                .map(Into::into)
+                .collect::<Vec<GpuVertex>>()
+        });
+        let data = [
+            bytemuck::cast_slice(&before),
+            bytemuck::cast_slice(&mesh),
+            bytemuck::cast_slice(&after),
+        ];
+        for (buffer, data) in self.vertices.iter_mut().zip(data) {
+            buffer.write(&self.device, &self.queue, data);
+        }
+
+        let (prev, next) = (self.previous, 1 - self.previous);
+        let [prev_view, next_view] = [prev, next].map(|i| &self.targets.views[i]);
+        let prev_group = &self.targets.groups[prev][frame.wrap as usize];
+        let mut enc = self.device.create_command_encoder(&Default::default());
+
+        if !frame.before_warp.draws.is_empty() {
+            let mut pass = begin(&mut enc, prev_view, wgpu::LoadOp::Load);
+            // cannot read the texture being drawn on, so bind the other one
+            pass.set_bind_group(0, &self.targets.groups[next][0], &[]);
+            self.batch(&mut pass, &frame.before_warp, &self.vertices[0]);
+        }
+        {
+            let mut pass = begin(&mut enc, next_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+            pass.set_vertex_buffer(0, self.vertices[1].buffer.slice(..));
+            pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
+            for (program, range) in layers(|p| &p.warp) {
+                match program {
+                    Some(p) => {
+                        pass.set_pipeline(&p.pipelines[0]);
+                        pass.set_bind_group(0, &p.groups[prev], &[]);
+                    }
+                    None => {
+                        pass.set_pipeline(&self.warp);
+                        pass.set_bind_group(0, prev_group, &[]);
+                    }
+                }
+                let (triangles, first) = range;
+                pass.draw_indexed(triangles, first, 0..1);
+            }
+            // textured shapes always wrap
+            pass.set_bind_group(0, &self.targets.groups[prev][1], &[]);
+            self.batch(&mut pass, &frame.after_warp, &self.vertices[2]);
+        }
+        // MilkDrop blurs the frame before the warp, not after it
+        let readers: Vec<_> = [Some(&self.programs), old].into_iter().flatten().collect();
+        self.resources.blur(&mut enc, &readers, prev);
+        {
+            let to = self.glow.as_ref().map_or(output, |g| &g.scene);
+            let glows = self.glow.is_some() as usize;
+            let mut pass = begin(&mut enc, to, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+            pass.set_vertex_buffer(0, self.vertices[1].buffer.slice(..));
+            pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
+            for (program, range) in layers(|p| &p.composite) {
+                match program {
+                    Some(p) => {
+                        pass.set_pipeline(&p.pipelines[glows]);
+                        pass.set_bind_group(0, &p.groups[next], &[]);
+                    }
+                    None => {
+                        pass.set_pipeline(&self.composite[glows]);
+                        pass.set_bind_group(0, &self.targets.groups[next][1], &[]);
+                    }
+                }
+                let (triangles, first) = range;
+                pass.draw_indexed(triangles, first, 0..1);
+            }
+        }
+        if let Some(glow) = &self.glow {
+            glow.draw(&mut enc, output);
+        }
+        self.queue.submit([enc.finish()]);
+        self.previous = next;
+    }
+
+    fn batch(&self, pass: &mut wgpu::RenderPass, batch: &Batch, vertices: &Growable) {
+        pass.set_vertex_buffer(0, vertices.buffer.slice(..));
+        for d in &batch.draws {
+            let kind = match d.kind {
+                Kind::Fill => 0,
+                Kind::Textured => 1,
+                Kind::Lines => 2,
+                Kind::Smooth => 3,
+            };
+            pass.set_pipeline(&self.draw.by_kind[kind][d.additive as usize]);
+            pass.draw(d.range.clone(), 0..1);
+        }
+    }
+}
+
+fn begin<'a>(
+    enc: &'a mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+) -> wgpu::RenderPass<'a> {
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    })
+}

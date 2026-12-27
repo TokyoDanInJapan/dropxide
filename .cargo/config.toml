@@ -1,0 +1,3 @@
+# Compiled equations are added to the function table as presets load.
+[target.wasm32-unknown-unknown]
+rustflags = ["-Clink-arg=--growable-table"]

@@ -1,0 +1,108 @@
+# MilkDroxide
+
+[![Test](https://github.com/TokyoDanInJapan/milkdroxide/actions/workflows/test.yml/badge.svg)](https://github.com/TokyoDanInJapan/milkdroxide/actions/workflows/test.yml)
+
+A MilkDrop 2 music visualiser for the browser, written in Rust and compiled to WebAssembly. It draws with WebGPU and has no WebGL fallback.
+
+> ⚠️ **Photosensitivity warning.** The visuals flash and change contrast rapidly. They can cause seizures in people with photosensitive epilepsy.
+
+## Status
+
+MilkDroxide plays MilkDrop 1 and 2 presets, including those with their own warp and composite shaders. If a shader does not compile, the preset plays with the default look and the page says so.
+
+Presets blend into each other as in MilkDrop, in a random pattern across the screen. The page changes preset every 16 to 26 seconds. To stay on one preset, clear **Change automatically**. To set your own interval in seconds, add `?every=60` to the address.
+
+### Enhanced mode
+
+Classic mode matches MilkDrop's drawing and is the default. Tick **Enhanced**, or add `?enhanced` to the address, to improve on it. So far it changes three things:
+
+- **Lines and dots** have soft edges. They stay in proportion on high-resolution screens instead of becoming hair-thin.
+- **The picture** is drawn at up to twice the resolution each way, to a limit of 3840 × 2160 pixels. Trails stay sharper and shapes have smoother edges.
+- **Motion** follows smooth curves between the points where the preset works it out, instead of straight-sided triangles.
+
+Some presets have a warp shader that compares pixels, or uses a blurred copy of the picture. Their patterns depend on the resolution, so these presets stay at the normal one. The few that also round colours to steps keep Classic's jagged lines, because their patterns grow from them. Presets that run below 50 frames per second for two seconds also return to it.
+
+### Equations
+
+Presets control their motion with small programs. The page compiles these to WebAssembly as each preset loads, so that presets with long equations run faster. If that fails, it interprets them instead and says so.
+
+### Glow
+
+Tick **Glow**, or add `?glow` to the address, to make bright parts of the picture spread soft light. It works with Classic and Enhanced. It is added after the preset has drawn its picture, so it does not change how the preset develops.
+
+On an HDR screen, Glow also shows highlights brighter than white, where MilkDrop cuts them off.
+
+## Run it
+
+You need Rust with the `wasm32-unknown-unknown` target, and Node.js.
+
+```bash
+scripts/build-web.sh     # the first run also builds wasm-bindgen
+node scripts/serve.mjs   # then open http://localhost:8080
+```
+
+Drop `.milk`, image or audio files on the page. Some presets need particular images. The page names any that are missing, and matches them by file name. A built-in test signal plays, silently, until you add audio.
+
+### Listen to other sound
+
+The page can also follow sound that is already playing. It analyses the sound as it arrives, and does not record it or send it anywhere.
+
+- **Listen to a tab or computer** opens the browser's sharing window. Choose a tab and turn on its sound. Chrome on Windows, and recent versions on macOS, can also share the sound of the whole computer when you choose a screen. Chrome on Linux can only share a tab. Browsers on phones cannot share sound at all, so the page hides this button there.
+- **Listen to a microphone or input** uses a microphone, a line-in socket or a virtual input.
+
+On Linux, Chromium hides the computer's own output from pages. To listen to it, make a virtual input that copies it. This needs PulseAudio, or PipeWire with `pipewire-pulse`:
+
+```bash
+pactl load-module module-remap-source master="$(pactl get-default-sink).monitor" \
+  source_name=milkdroxide source_properties=device.description=MilkDroxide
+```
+
+Then press **Listen to a microphone or input** and choose **MilkDroxide**. The input lasts until you log out or run `pactl unload-module module-remap-source`, which removes every input made this way. If you change speakers, remove it and make it again.
+
+### WebGPU on Linux
+
+Chromium enables WebGPU by default only on some Linux GPUs. If the page says it cannot start, look at `chrome://gpu`.
+
+## Publish it
+
+```bash
+scripts/deploy.sh   # after `vercel login`, and with CHROME set as in "Test it"
+```
+
+The script builds and tests the page, then publishes it to a Vercel project called `milkdroxide`. Anyone with the address can open the page. The script sends only the finished page and its licence, not the source code. `web/vercel.json` sets the security headers, and `serve.mjs` sends the same ones.
+
+## Test it
+
+```bash
+cargo test               # equations, audio and geometry, then pixels on a real GPU
+scripts/coverage.sh      # how much of the code those tests run
+node scripts/check-web.mjs   # the built page, in headless Chromium
+scripts/check-equations.sh presets/*.milk   # after build-web.sh
+cargo run --release -p milkdroxide-core --example shaders -- presets/*.milk
+cargo run --release -p milkdroxide-render --example snapshot -- out 300 640x480 web/presets/*.milk
+```
+
+GitHub runs these checks on every push and pull request, except `shaders` and `snapshot`. It has no graphics card, so it draws the pixels in software.
+
+`check-web.mjs` needs a Chromium with software WebGPU. Playwright's build works. Set `CHROME` to its path.
+
+`coverage.sh` lists the lines that no test runs, and fails if the tests cover less than 95% of lines. Add `--html` for a page to browse. The figure leaves out code that runs only in a browser, which `check-web.mjs` and `check-equations.sh` test. The first run installs `cargo-llvm-cov` in `.tools`.
+
+`check-equations.sh` plays each preset you name with its equations interpreted and compiled. It fails if the two differ in any way, and prints how long each takes.
+
+`shaders` compiles every shader in the presets you name and checks the result.
+
+`snapshot` writes one PNG per preset. Put `--enhanced` first to use Enhanced mode, or `--enhanced=1` for its lines and motion without the extra resolution. Put `--glow` before that to add glow. Sound, time and random numbers are the same on every run, so you can compare pictures between versions.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `crates/core` | Preset parser, equations, shader compiler, audio analysis and geometry. No GPU code. |
+| `crates/render` | WebGPU renderer |
+| `crates/web` | Browser bindings |
+| `web` | The page |
+
+## Licence
+
+BSD 3-Clause. See `LICENSE` and `NOTICE`.
