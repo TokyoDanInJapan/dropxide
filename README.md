@@ -43,6 +43,22 @@ node scripts/serve.mjs   # then open http://localhost:8080
 
 Drop `.milk`, image or audio files on the page. Some presets need particular images. The page names any that are missing, and matches them by file name. A built-in test signal plays, silently, until you add audio.
 
+### Listen to other sound
+
+The page can also follow sound that is already playing. It analyses the sound as it arrives, and does not record it or send it anywhere.
+
+- **Listen to a tab or computer** opens the browser's sharing window. Choose a tab and turn on its sound. Chrome on Windows, and recent versions on macOS, can also share the sound of the whole computer when you choose a screen. Chrome on Linux can only share a tab.
+- **Listen to an input** uses a microphone, a line-in socket or a virtual input.
+
+On Linux, Chromium hides the computer's own output from pages. To listen to it, make a virtual input that copies it. This needs PulseAudio, or PipeWire with `pipewire-pulse`:
+
+```bash
+pactl load-module module-remap-source master="$(pactl get-default-sink).monitor" \
+  source_name=dropxide source_properties=device.description=Dropxide
+```
+
+Then press **Listen to an input** and choose **Dropxide**. The input lasts until you log out or run `pactl unload-module module-remap-source`, which removes every input made this way. If you change speakers, remove it and make it again.
+
 ### WebGPU on Linux
 
 Chromium enables WebGPU by default only on some Linux GPUs. If the page says it cannot start, look at `chrome://gpu`.

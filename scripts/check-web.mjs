@@ -19,6 +19,8 @@ const chrome = spawn(process.env.CHROME ?? "chromium", [
   "--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--use-webgpu-adapter=swiftshader",
   // without software Vulkan, Chromium cannot show a WebGPU canvas here
   "--use-angle=swiftshader", "--use-vulkan=swiftshader", "--enable-features=Vulkan",
+  // a beeping input, and permission without asking
+  "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream=display-media-type=browser",
   "--window-size=640,560", "about:blank",
 ], { stdio: ["ignore", "ignore", "pipe"] });
 
@@ -41,19 +43,21 @@ try {
   await new Promise((done, fail) => { ws.onopen = done; ws.onerror = fail; });
   const waiting = new Map();
   const problems = [];
+  // Chromium reports this whenever a page asks to share a tab
+  const harmless = /^Permissions policy violation: camera is not allowed/;
   let id = 0;
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) waiting.get(m.id)?.(m);
     if (m.method === "Runtime.exceptionThrown") problems.push(m.params.exceptionDetails.exception?.description);
     if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") problems.push(m.params.args.map((a) => a.value).join(" "));
-    if (m.method === "Log.entryAdded" && m.params.entry.level === "error") problems.push(m.params.entry.text);
+    if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && !harmless.test(m.params.entry.text)) problems.push(m.params.entry.text);
   };
   const send = (method, params = {}) => new Promise((done, fail) => {
     waiting.set(++id, (m) => (m.error ? fail(new Error(m.error.message)) : done(m.result)));
     ws.send(JSON.stringify({ id, method, params }));
   });
-  const run = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result.value;
+  const run = async (expression) => (await send("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true, returnByValue: true })).result.value;
   await Promise.all([send("Runtime.enable"), send("Log.enable"), send("Page.enable")]);
   await send("Page.navigate", { url: new URL("/?seed=1&every=1", address ?? `http://127.0.0.1:${server.address().port}`).href });
 
@@ -123,6 +127,15 @@ try {
   }`);
   await until(`document.getElementById("status").textContent === ""`, "the image to be accepted");
   console.log("dropped preset and image: accepted");
+
+  for (const [button, name] of [["input", "input"], ["share", "shared sound"]]) {
+    await run(`delete document.body.dataset.heard; document.getElementById("${button}").click()`);
+    await until(`!document.getElementById("stop").hidden`, `${name} to connect`);
+    await until(`document.body.dataset.heard`, `${name} to be heard`);
+    await run(`document.getElementById("stop").click()`);
+    await until(`!document.getElementById("${button}").hidden`, `${name} to stop`);
+    console.log(`${name}: heard`);
+  }
 
   await run(`document.getElementById("auto").checked = true`);
   await until(`document.body.dataset.playing !== "needs-leaf"`, "the preset to change by itself");

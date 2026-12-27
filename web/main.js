@@ -35,14 +35,14 @@ function show(name, seconds = blend.user) {
   nextChange = Infinity; // until it starts
 }
 
-async function play(file) {
+function openAudio() {
   if (!audio) {
     const context = new AudioContext();
     const element = new Audio();
     element.loop = true;
     const source = context.createMediaElementSource(element);
     const splitter = context.createChannelSplitter(2);
-    // a mono file would otherwise leave the right channel silent
+    // a mono sound would otherwise leave the right channel silent
     const stereo = new GainNode(context, { channelCount: 2, channelCountMode: "explicit" });
     source.connect(context.destination);
     source.connect(stereo).connect(splitter);
@@ -51,13 +51,95 @@ async function play(file) {
       splitter.connect(node, channel);
       return node;
     });
-    audio = { context, element, analysers };
+    audio = { context, element, stereo, analysers };
   }
+  return audio.context.resume();
+}
+
+async function play(file) {
+  await openAudio();
+  stopListening();
   URL.revokeObjectURL(audio.element.src);
   audio.element.src = URL.createObjectURL(file);
-  await audio.context.resume();
   await audio.element.play();
   status(`Playing ${file.name}`);
+}
+
+let live; // { stream, source } while listening to sound from outside the page
+
+function stopListening() {
+  if (!live) return;
+  live.source.disconnect();
+  for (const track of live.stream.getTracks()) track.stop();
+  live = undefined;
+  $("share").hidden = $("input").hidden = false;
+  $("stop").hidden = $("choose").hidden = true;
+}
+
+async function listen(ask, name) {
+  try {
+    if (!navigator.mediaDevices) throw new Error("this browser does not allow it here");
+    const stream = await ask(navigator.mediaDevices);
+    // sharing always includes a picture, which this page does not need
+    for (const track of stream.getVideoTracks()) track.stop();
+    const [track] = stream.getAudioTracks();
+    if (!track) {
+      throw new Error("no sound was shared. Choose a tab, or a screen if your system allows it, and turn on its sound");
+    }
+    await openAudio();
+    stopListening();
+    audio.element.pause();
+    // not connected to the speakers, where it is already playing
+    const source = audio.context.createMediaStreamSource(new MediaStream([track]));
+    source.connect(audio.stereo);
+    live = { stream, source };
+    track.addEventListener("ended", () => {
+      if (live?.stream !== stream) return;
+      stopListening();
+      status("The sound has stopped being shared.");
+    });
+    $("share").hidden = $("input").hidden = true;
+    $("stop").hidden = false;
+    status(`Listening to ${name ?? track.label}`);
+    return track;
+  } catch (e) {
+    status(e.name === "NotAllowedError" ? "Not listening: permission was not given." : `Cannot listen: ${e.message}`);
+  }
+}
+
+// what browsers do to make speech clearer spoils music
+const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+
+function share() {
+  // Chromium would otherwise switch to the shared tab, which pauses this one
+  const controller = globalThis.CaptureController && new CaptureController();
+  for (const behaviour of ["focus-capturing-application", "no-focus-change"]) {
+    try {
+      controller?.setFocusBehavior(behaviour);
+      break;
+    } catch {
+      // older versions know only the second name
+    }
+  }
+  return listen((devices) => devices.getDisplayMedia({
+    video: true,
+    audio: raw,
+    systemAudio: "include",
+    windowAudio: "system",
+    selfBrowserSurface: "exclude",
+    ...(controller && { controller }),
+  }), "shared sound");
+}
+
+async function useInput(id) {
+  const device = id ? { deviceId: { exact: id } } : {};
+  const track = await listen((devices) => devices.getUserMedia({ audio: { ...raw, channelCount: 2, ...device } }));
+  if (!track) return;
+  // browsers give the names only after permission
+  const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+  $("inputs").replaceChildren(...inputs.map((d) => new Option(d.label, d.deviceId)));
+  $("inputs").value = track.getSettings().deviceId;
+  $("choose").hidden = !live || inputs.length < 2;
 }
 
 async function addImage(file) {
@@ -96,10 +178,11 @@ function resize() {
 let previous = 0;
 let frames = 0;
 function tick(now) {
-  const playing = audio && !audio.element.paused;
+  const playing = live || (audio && !audio.element.paused);
   if (playing) {
     audio.analysers[0].getFloatTimeDomainData(left);
     audio.analysers[1].getFloatTimeDomainData(right);
+    if (left.some((v) => v)) document.body.dataset.heard = frames; // for check-web.mjs
   }
   try {
     if (player.frame(playing ? left : silent, playing ? right : silent, (now - previous) / 1000)) {
@@ -158,6 +241,13 @@ addEventListener("drop", (e) => {
   if (player) open(e.dataTransfer.files);
 });
 $("files").addEventListener("change", (e) => player && open(e.target.files));
+$("share").addEventListener("click", () => player && share());
+$("input").addEventListener("click", () => player && useInput());
+$("inputs").addEventListener("change", (e) => useInput(e.target.value));
+$("stop").addEventListener("click", () => {
+  stopListening();
+  status("");
+});
 $("presets").addEventListener("change", (e) => show(e.target.value));
 $("enhanced").addEventListener("change", (e) => player?.set_enhanced(e.target.checked));
 $("glow").addEventListener("change", setGlow);
