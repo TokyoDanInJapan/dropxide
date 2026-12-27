@@ -1,0 +1,17 @@
+[package]
+name = "dropxide-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dropxide-core = { path = "../core" }
+bytemuck = "1.25.2"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "webgpu", "vulkan", "metal", "dx12"] }
+
+[dev-dependencies]
+png = "0.18.1"
+pollster = "1.0.3"
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+Dropxide
+=========
+
+This software is a derivative work of MilkDrop 2. It incorporates algorithms,
+constants and drawing logic from the MilkDrop 2 source code, released under the
+BSD 3-Clause License.
+
+Copyright 2005-2013 Nullsoft, Inc. All rights reserved.
+MilkDrop by Ryan Geiss.
+
+The LICENSE file contains the full licence text. The BSD-licensed MilkDrop 2
+release (2.25c) is the basis for the derived portions. The later
+"source-available" 2.25d release is not used.
+
+The equation language and bundled presets come from Milkslop, by the same author
+as this project.

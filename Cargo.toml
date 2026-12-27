@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/render", "crates/web"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause"
+
+[workspace.lints.clippy]
+# Preset values can be NaN. `!(x > 0.0)` and `max().min()` handle it on purpose.
+neg_cmp_op_on_partial_ord = "allow"
+manual_clamp = "allow"
+# MilkDrop's own rounded constants, kept so that shapes match.
+approx_constant = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+# Tests run equations and pixels, which are slow with no optimisation.
+[profile.dev]
+opt-level = 1

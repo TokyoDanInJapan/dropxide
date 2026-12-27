@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dropxide</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px system-ui, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #bar { position: fixed; inset: auto 0 0 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+         padding: 10px 14px; background: #000a; transition: opacity .3s; }
+  body.idle #bar:not(:focus-within) { opacity: 0; }
+  #status { flex: 1; min-width: 12em; white-space: pre-line; }
+  #start { position: fixed; inset: 0; display: grid; place-content: center; gap: 16px; padding: 24px;
+           background: #000d; text-align: center; }
+  #start p { max-width: 34em; line-height: 1.5; margin: 0; }
+  [hidden] { display: none !important; }
+  button, select { font: inherit; padding: 6px 12px; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="bar">
+  <label>Preset <select id="presets"></select></label>
+  <label><input id="auto" type="checkbox" checked> Change automatically</label>
+  <label><input id="enhanced" type="checkbox"> Enhanced</label>
+  <label><input id="glow" type="checkbox"> Glow</label>
+  <label>Open files <input id="files" type="file" multiple accept=".milk,audio/*,image/*"></label>
+  <span id="status" role="status"></span>
+</div>
+<div id="start">
+  <p><strong>Photosensitivity warning.</strong> The visuals flash and change contrast rapidly.
+  They can cause seizures in people with photosensitive epilepsy.</p>
+  <p><button id="go">Start</button></p>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
