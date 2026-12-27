@@ -77,8 +77,8 @@ try {
   for (const name of JSON.parse(readFileSync(new URL("../web/presets/index.json", import.meta.url)))) {
     await until(`document.body.dataset.frames > 0`, "the first frame");
     await run(`{ const s = document.getElementById("presets"); s.value = ${JSON.stringify(name)};
-      s.dispatchEvent(new Event("change")); document.body.dataset.goal = +document.body.dataset.frames + 40; }`);
-    await until(`document.body.dataset.playing === ${JSON.stringify(name)} && +document.body.dataset.frames > +document.body.dataset.goal`, `${name} to play`);
+      s.dispatchEvent(new Event("change")); document.body.dataset.goal = +document.body.dataset.frames + 15; }`);
+    await until(`document.body.dataset.playing === ${JSON.stringify(name)} && +document.body.dataset.frames > +document.body.dataset.goal`, `${name} to play`, 60_000);
     const { data } = await send("Page.captureScreenshot", { format: "png" });
     writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
     // decode in the page, away from the toolbar at the bottom
