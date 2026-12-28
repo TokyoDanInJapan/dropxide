@@ -1,0 +1,139 @@
+[preset00]
+MILKDROP_PRESET_VERSION=201
+PSVERSION=3
+PSVERSION_WARP=3
+PSVERSION_COMP=3
+fRating=5.000
+fWaveAlpha=0.000
+fDecay=0.970
+zoom=1.000
+warp=0.000
+bTexWrap=0
+wavecode_0_enabled=1
+wavecode_0_bAdditive=1
+wavecode_0_bUseDots=1
+wavecode_0_bDrawThick=1
+wavecode_0_samples=512
+wavecode_0_scaling=1.000
+wavecode_0_smoothing=0.000
+wave_0_per_point1=// each dot is one more step of the same four-number equation
+wave_0_per_point2=px = if(equal(px, 0), 0.1 + 0*0.2, px);
+wave_0_per_point3=nx = sin(q1*py) + q3*cos(q1*px);
+wave_0_per_point4=ny = sin(q2*px) + q4*cos(q2*py);
+wave_0_per_point5=gone = sqrt((nx - px)*(nx - px) + (ny - py)*(ny - py));
+wave_0_per_point6=px = nx; py = ny;
+wave_0_per_point7=// totals, so that the next frame can centre the cloud
+wave_0_per_point8=gmegabuf(0) = gmegabuf(0) + px; gmegabuf(1) = gmegabuf(1) + py; gmegabuf(2) = gmegabuf(2) + 1;
+wave_0_per_point9=cx1 = px - q10; cy1 = py - q11;
+wave_0_per_point10=x = 0.5 + (cx1*q5 - cy1*q6)*0.22*q12/q7;
+wave_0_per_point11=y = 0.5 + (cx1*q6 + cy1*q5)*0.22*q12/q7;
+wave_0_per_point12=hue = gone*1.3 + q9;
+wave_0_per_point13=r = 0.5 + 0.5*sin(hue); g = 0.42 + 0.38*sin(hue + 1.7); b = 0.55 + 0.45*sin(hue + 3.3);
+wave_0_per_point14=a = q13;
+wavecode_1_enabled=1
+wavecode_1_bAdditive=1
+wavecode_1_bUseDots=1
+wavecode_1_bDrawThick=1
+wavecode_1_samples=512
+wavecode_1_scaling=1.000
+wavecode_1_smoothing=0.000
+wave_1_per_point1=// each dot is one more step of the same four-number equation
+wave_1_per_point2=px = if(equal(px, 0), 0.1 + 1*0.2, px);
+wave_1_per_point3=nx = sin(q1*py) + q3*cos(q1*px);
+wave_1_per_point4=ny = sin(q2*px) + q4*cos(q2*py);
+wave_1_per_point5=gone = sqrt((nx - px)*(nx - px) + (ny - py)*(ny - py));
+wave_1_per_point6=px = nx; py = ny;
+wave_1_per_point7=// totals, so that the next frame can centre the cloud
+wave_1_per_point8=gmegabuf(0) = gmegabuf(0) + px; gmegabuf(1) = gmegabuf(1) + py; gmegabuf(2) = gmegabuf(2) + 1;
+wave_1_per_point9=cx1 = px - q10; cy1 = py - q11;
+wave_1_per_point10=x = 0.5 + (cx1*q5 - cy1*q6)*0.22*q12/q7;
+wave_1_per_point11=y = 0.5 + (cx1*q6 + cy1*q5)*0.22*q12/q7;
+wave_1_per_point12=hue = gone*1.3 + q9;
+wave_1_per_point13=r = 0.5 + 0.5*sin(hue); g = 0.42 + 0.38*sin(hue + 1.7); b = 0.55 + 0.45*sin(hue + 3.3);
+wave_1_per_point14=a = q13;
+wavecode_2_enabled=1
+wavecode_2_bAdditive=1
+wavecode_2_bUseDots=1
+wavecode_2_bDrawThick=1
+wavecode_2_samples=512
+wavecode_2_scaling=1.000
+wavecode_2_smoothing=0.000
+wave_2_per_point1=// each dot is one more step of the same four-number equation
+wave_2_per_point2=px = if(equal(px, 0), 0.1 + 2*0.2, px);
+wave_2_per_point3=nx = sin(q1*py) + q3*cos(q1*px);
+wave_2_per_point4=ny = sin(q2*px) + q4*cos(q2*py);
+wave_2_per_point5=gone = sqrt((nx - px)*(nx - px) + (ny - py)*(ny - py));
+wave_2_per_point6=px = nx; py = ny;
+wave_2_per_point7=// totals, so that the next frame can centre the cloud
+wave_2_per_point8=gmegabuf(0) = gmegabuf(0) + px; gmegabuf(1) = gmegabuf(1) + py; gmegabuf(2) = gmegabuf(2) + 1;
+wave_2_per_point9=cx1 = px - q10; cy1 = py - q11;
+wave_2_per_point10=x = 0.5 + (cx1*q5 - cy1*q6)*0.22*q12/q7;
+wave_2_per_point11=y = 0.5 + (cx1*q6 + cy1*q5)*0.22*q12/q7;
+wave_2_per_point12=hue = gone*1.3 + q9;
+wave_2_per_point13=r = 0.5 + 0.5*sin(hue); g = 0.42 + 0.38*sin(hue + 1.7); b = 0.55 + 0.45*sin(hue + 3.3);
+wave_2_per_point14=a = q13;
+wavecode_3_enabled=1
+wavecode_3_bAdditive=1
+wavecode_3_bUseDots=1
+wavecode_3_bDrawThick=1
+wavecode_3_samples=512
+wavecode_3_scaling=1.000
+wavecode_3_smoothing=0.000
+wave_3_per_point1=// each dot is one more step of the same four-number equation
+wave_3_per_point2=px = if(equal(px, 0), 0.1 + 3*0.2, px);
+wave_3_per_point3=nx = sin(q1*py) + q3*cos(q1*px);
+wave_3_per_point4=ny = sin(q2*px) + q4*cos(q2*py);
+wave_3_per_point5=gone = sqrt((nx - px)*(nx - px) + (ny - py)*(ny - py));
+wave_3_per_point6=px = nx; py = ny;
+wave_3_per_point7=// totals, so that the next frame can centre the cloud
+wave_3_per_point8=gmegabuf(0) = gmegabuf(0) + px; gmegabuf(1) = gmegabuf(1) + py; gmegabuf(2) = gmegabuf(2) + 1;
+wave_3_per_point9=cx1 = px - q10; cy1 = py - q11;
+wave_3_per_point10=x = 0.5 + (cx1*q5 - cy1*q6)*0.22*q12/q7;
+wave_3_per_point11=y = 0.5 + (cx1*q6 + cy1*q5)*0.22*q12/q7;
+wave_3_per_point12=hue = gone*1.3 + q9;
+wave_3_per_point13=r = 0.5 + 0.5*sin(hue); g = 0.42 + 0.38*sin(hue + 1.7); b = 0.55 + 0.45*sin(hue + 3.3);
+wave_3_per_point14=a = q13;
+per_frame_1=dt = min(60/fps, 4);
+per_frame_2=ease = 1 - pow(0.93, dt);
+per_frame_3=low = low + (min(bass_att, 2) - low)*ease;
+per_frame_4=middle = middle + (min(mid_att, 2) - middle)*ease;
+per_frame_5=// the four numbers wander slowly; bass and mid notes pull the threads about
+per_frame_6=walk = walk + 0.0022*(0.6 + 0.6*treb_att)*dt;
+per_frame_7=q1 = 1.70 + 0.16*sin(walk*1.3) + 0.20*(low - 1);
+per_frame_8=q2 = 1.75 + 0.18*sin(walk*0.9 + 1) + 0.20*(middle - 1);
+per_frame_9=q3 = 0.95 + 0.35*sin(walk*0.7 + 2);
+per_frame_10=q4 = 0.85 + 0.40*sin(walk*1.1 + 4);
+per_frame_11=q5 = cos(walk*0.8); q6 = sin(walk*0.8);
+per_frame_12=// waves are drawn in a square as wide as the longer side of the screen
+per_frame_13=q7 = aspectx*aspecty;
+per_frame_14=q9 = time*0.13;
+per_frame_15=dots = max(gmegabuf(2), 1);
+per_frame_16=midx = midx + (gmegabuf(0)/dots - midx)*ease; midy = midy + (gmegabuf(1)/dots - midy)*ease;
+per_frame_17=gmegabuf(0) = 0; gmegabuf(1) = 0; gmegabuf(2) = 0;
+per_frame_18=// the cloth swells a little on each beat
+per_frame_19=level = level + (bass - level)*(1 - pow(0.96, dt));
+per_frame_20=beat = above(bass, level*1.25 + 0.1)*above(time, last + 0.25);
+per_frame_21=last = if(beat, time, last);
+per_frame_22=pulse = max(pulse*pow(0.9, dt), beat);
+per_frame_23=swell = swell + (pulse - swell)*(1 - pow(0.8, dt));
+per_frame_24=q12 = 1 + 0.10*swell;
+per_frame_25=q10 = midx; q11 = midy;
+per_frame_26=// dots cover less of a larger screen, so make them brighter there
+per_frame_27=q13 = min(0.085*max(pixelsx*pixelsy/130000, 1), 1)*dt;
+per_frame_28=q14 = dt;
+warp_1=`shader_body
+warp_2=`{
+warp_3=`    ret = tex2D(sampler_main, uv).xyz*(1 - 0.028*q14) - 0.0015*q14;
+warp_4=`}
+comp_1=`// light the cloud of dots as cloth: the dense folds shine
+comp_2=`shader_body
+comp_3=`{
+comp_4=`    float2 d = texsize.zw*1.5;
+comp_5=`    float3 c = tex2D(sampler_main, uv).xyz;
+comp_6=`    float3 soft = GetBlur1(uv);
+comp_7=`    float sheen = lum(tex2D(sampler_main, uv - d).xyz) - lum(tex2D(sampler_main, uv + d).xyz);
+comp_8=`    ret = 1 - exp(-(c*1.7 + soft*0.9));
+comp_9=`    ret *= 0.95 + 1.3*sheen;
+comp_10=`    ret += pow(saturate(lum(soft)), 2)*float3(0.5, 0.45, 0.4);
+comp_11=`    ret += float3(0.035, 0.015, 0.05)*(1 - 1.2*dot(uv - 0.5, uv - 0.5));
+comp_12=`}

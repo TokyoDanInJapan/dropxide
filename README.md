@@ -24,20 +24,32 @@ Some presets have a warp shader that compares pixels, or uses a blurred copy of 
 
 ### Built-in presets
 
-The page comes with ten presets made for MilkDroxide, and starts with one of them at random. Each shows a different side of what MilkDrop presets can do:
+The page comes with twenty presets made for MilkDroxide, and starts with one of them at random. Each shows a different side of what MilkDrop presets can do:
 
 | Preset | Features |
 | --- | --- |
 | Borealis | 2D noise, `hue_shader` and a composite shader that adds a reflection |
 | Cloud Tunnel | 3D noise and a loop in the warp shader |
+| Echo Crater | Rings of 64 points that carry the spectrum outwards, kept in `gmegabuf` |
 | Firefly Physics | 512 dots that keep their position and speed in `megabuf`, with motion vectors |
 | Folded Glass | A kaleidoscope whose mirrors change with the mid notes |
 | Fractal Weather | A Julia set with feedback |
 | Hall of Lanterns | Repeated shapes that contain the whole picture |
+| Ink Garden | Ink that soaks up light on white paper, carried by 2D noise |
 | Iron Garden | Repeated shapes, lit as liquid metal |
+| Knot Theory | Custom waves drawn as knots in 3D, which change shape every eight beats |
+| Midnight Drive | A composite shader that draws the picture as a road, with tiles lit by the spectrum |
 | Millennium | MilkDrop 1 features only: waves, video echo, borders and per-pixel equations |
+| Negative Space | Cut paper made only from shapes, with no shaders or feedback |
+| Orrery | Planets driven by a spring that moves on one notch at each beat |
+| Rainy Window | Drops that bend the light of blurred street lamps |
+| Rose Window | Stained glass whose rings follow different notes, with shafts of light |
+| Silk Attractor | 2,048 dots that follow an equation, lit as cloth |
+| Slow Star | 3D noise wrapped round a star, with a corona made by feedback |
 | Spectrum Reef | Custom waves that follow the sound's spectrum |
 | Tide Pool | Patterns that grow from blurred copies of the picture |
+
+To make more, use the `make-presets` skill in `.claude/skills` with Claude Code. Its instructions and tools also work by hand.
 
 ### Equations
 
@@ -97,9 +109,10 @@ node scripts/check-web.mjs   # the built page, in headless Chromium
 scripts/check-equations.sh presets/*.milk   # after build-web.sh
 cargo run --release -p milkdroxide-core --example shaders -- presets/*.milk
 cargo run --release -p milkdroxide-render --example snapshot -- out 300 640x480 web/presets/*.milk
+cargo run --release -p milkdroxide-render --example review -- out 480x270 web/presets/*.milk
 ```
 
-GitHub runs these checks on every push and pull request, except `shaders` and `snapshot`. It has no graphics card, so it draws the pixels in software.
+GitHub runs these checks on every push and pull request, except `shaders`, `snapshot` and `review`. It has no graphics card, so it draws the pixels in software.
 
 `check-web.mjs` needs a Chromium with software WebGPU. Playwright's build works. Set `CHROME` to its path.
 
@@ -108,6 +121,8 @@ GitHub runs these checks on every push and pull request, except `shaders` and `s
 `check-equations.sh` plays each preset you name with its equations interpreted and compiled. It fails if the two differ in any way, and prints how long each takes.
 
 `shaders` compiles every shader in the presets you name and checks the result.
+
+`review` draws each preset at several moments, with sound and in silence. It also measures how much the picture flashes and moves.
 
 `snapshot` writes one PNG per preset. Put `--enhanced` first to use Enhanced mode, or `--enhanced=1` for its lines and motion without the extra resolution. Put `--glow` before that to add glow. Sound, time and random numbers are the same on every run, so you can compare pictures between versions.
 
@@ -119,6 +134,7 @@ GitHub runs these checks on every push and pull request, except `shaders` and `s
 | `crates/render` | WebGPU renderer |
 | `crates/web` | Browser bindings |
 | `web` | The page |
+| `.claude/skills` | How to make presets, with tools |
 
 ## Licence
 
