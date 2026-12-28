@@ -1,0 +1,113 @@
+[preset00]
+MILKDROP_PRESET_VERSION=201
+PSVERSION=3
+PSVERSION_WARP=3
+PSVERSION_COMP=3
+fRating=5.000
+fWaveAlpha=0.000
+fDecay=1.000
+zoom=1.000
+warp=0.000
+bTexWrap=0
+wavecode_0_enabled=1
+wavecode_0_bSpectrum=1
+wavecode_0_bDrawThick=1
+wavecode_0_samples=512
+wavecode_0_scaling=1.000
+wavecode_0_smoothing=0.500
+wave_0_per_point1=// the far end of the road is a line of the sound's spectrum, low notes in the middle
+wave_0_per_point2=x = 0.5 + (sample - 0.5)/q7;
+wave_0_per_point3=u = abs(sample - 0.5)*2;
+wave_0_per_point4=k = int(sample*511 + 0.5);
+wave_0_per_point5=gmegabuf(k) = value1 + value2;
+wave_0_per_point6=note = int(1 + 120*u*u);
+wave_0_per_point7=loud = (gmegabuf(note) + gmegabuf(note + 1) + gmegabuf(note + 2) + gmegabuf(note + 3))*(0.20 + 1.6*u);
+wave_0_per_point8=// keep the loudest note of this frame, so that quiet and loud music both light the road
+wave_0_per_point9=gmegabuf(600) = max(gmegabuf(600), loud);
+wave_0_per_point10=loud = min(pow(loud*q9, 0.4), 1);
+wave_0_per_point11=y = 0.5 + 0.488/q8;
+wave_0_per_point12=r = loud; g = loud; b = loud;
+wave_0_per_point13=a = 1;
+per_frame_1=dt = min(60/fps, 4);
+per_frame_2=low = low + (min(bass_att, 2) - low)*(1 - pow(0.9, dt));
+per_frame_3=// distances are in tiles; the warp shader and the road below must agree on them
+per_frame_4=speed = (0.05 + 0.05*low)*dt;
+per_frame_5=travel = travel + speed;
+per_frame_6=travel = travel - 64*above(travel, 64);
+per_frame_7=q1 = travel;
+per_frame_8=q2 = speed;
+per_frame_9=level = level + (bass - level)*(1 - pow(0.96, dt));
+per_frame_10=beat = above(bass, level*1.25 + 0.1)*above(time, last + 0.25);
+per_frame_11=last = if(beat, time, last);
+per_frame_12=pulse = max(pulse*pow(0.92, dt), beat);
+per_frame_13=rise = rise + (pulse - rise)*(1 - pow(0.86, dt));
+per_frame_14=q3 = rise;
+per_frame_15=q4 = 0.035*sin(time*0.19);
+per_frame_16=q5 = 0.5 + 0.5*mid_att;
+per_frame_17=q6 = treb_att;
+per_frame_18=// waves are drawn in a square as wide as the longer side of the screen
+per_frame_19=q7 = aspectx; q8 = aspecty;
+per_frame_20=peak = max(max(peak*pow(0.975, dt), gmegabuf(600)), 0.005);
+per_frame_21=gmegabuf(600) = 0;
+per_frame_22=q9 = 0.9/peak;
+warp_1=`// the picture is a map of the road: the sound arrives at the top and rolls down towards the car
+warp_2=`shader_body
+warp_3=`{
+warp_4=`    // the wave draws this frame's spectrum as a thin line near the top. Copy it over a whole band,
+warp_5=`    // so that no row is missed when the map moves by more than the line is thick
+warp_6=`    float x = uv_orig.x;
+warp_7=`    float3 fresh = max(tex2D(sampler_main, float2(x, 0.012)).xyz, max(tex2D(sampler_main, float2(x, 0.012 - texsize.w)).xyz, tex2D(sampler_main, float2(x, 0.012 + texsize.w)).xyz));
+warp_8=`    float from = uv_orig.y - min(q2*0.97/12, 0.028);
+warp_9=`    float3 old = tex2D(sampler_main, float2(x, from)).xyz;
+warp_10=`    ret = uv_orig.y < 0.03 ? fresh*0.5 : (from < 0.03 ? fresh : old);
+warp_11=`}
+comp_1=`// draw the map as a road that runs to the horizon
+comp_2=`shader_body
+comp_3=`{
+comp_4=`    float2 p = (uv - 0.5)*aspect.xy;
+comp_5=`    float c0 = cos(q4), s0 = sin(q4);
+comp_6=`    p = float2(p.x*c0 - p.y*s0, p.x*s0 + p.y*c0);
+comp_7=`    float down = p.y - 0.03;
+comp_8=`    // sky: dusk, stars, and a sun cut by bars that sink
+comp_9=`    float3 sky = lerp(float3(0.95, 0.22, 0.42), float3(0.05, 0.015, 0.16), saturate(-down*2.6));
+comp_10=`    sky = lerp(sky, float3(0.008, 0.008, 0.04), saturate(-down*3 - 0.75));
+comp_11=`    float star = tex2D(sampler_noise_lq, p*1.2 + 0.4).x;
+comp_12=`    sky += smoothstep(0.93, 1.0, star)*(0.3 + 0.4*q6)*saturate(-down*3 - 0.3);
+comp_13=`    float2 s = p - float2(0, -0.085);
+comp_14=`    float big = 0.145 + 0.020*q3;
+comp_15=`    float disc = 1 - smoothstep(big - 0.003, big, length(s));
+comp_16=`    float bar = frac((s.y - time*0.012)*22);
+comp_17=`    float cut = smoothstep(0.0, 0.10, abs(bar - 0.5) - saturate((s.y + 0.03)*2.2)*0.42);
+comp_18=`    float3 sun = lerp(float3(1.0, 0.85, 0.25), float3(1.0, 0.12, 0.45), saturate(s.y*3.2 + 0.45));
+comp_19=`    sky = lerp(sky, sun*1.1, disc*(s.y > -0.03 ? cut : 1));
+comp_20=`    sky += float3(1.0, 0.25, 0.40)*exp(-length(s)*5)*(0.18 + 0.25*q3);
+comp_21=`    // hills stand against the dusk
+comp_22=`    float hill = tex2D(sampler_noise_mq, float2(p.x*0.06 + 0.2, 0.3)).x*0.17*saturate(abs(p.x)*3.2 - 0.25);
+comp_23=`    float3 rock = float3(0.05, 0.01, 0.10) + float3(0.9, 0.25, 0.6)*exp(-abs(hill + down)*220);
+comp_24=`    sky = lerp(sky, rock, step(-down, hill));
+comp_25=`    // road: how far away this pixel is, and which tile it lies on
+comp_26=`    float z = 0.30/max(down, 0.004);
+comp_27=`    float2 at = float2(p.x*z*4.2, z*1.6);
+comp_28=`    float2 tile = float2(at.x, at.y + q1);
+comp_29=`    float2 f = abs(frac(tile) - 0.5);
+comp_30=`    float2 soft = float2(z*0.012, z*z*0.010) + 0.015;
+comp_31=`    float2 line2 = smoothstep(0.5 - 0.02 - soft, 0.5, f);
+comp_32=`    float edge = max(line2.x, line2.y);
+comp_33=`    float2 centre = float2(floor(at.x) + 0.5, floor(tile.y) + 0.5 - q1);
+comp_34=`    // tiles light up twelve rows ahead
+comp_35=`    float loud = tex2D(sampler_main, float2(0.5 + centre.x/18, 0.03 + 0.97*saturate(1 - centre.y/12))).x*step(centre.y, 11.8);
+comp_36=`    ret = sky;
+comp_37=`    float far = saturate(z*0.075);
+comp_38=`    float3 neon = lerp(float3(0.10, 0.75, 1.0), float3(1.0, 0.15, 0.75), saturate(abs(centre.x)/5));
+comp_39=`    float panel = 1 - smoothstep(0.36, 0.47, max(f.x, f.y));
+comp_40=`    loud = saturate(loud*1.7 - 0.12);
+comp_41=`    // the nearest tiles are large, so they are dimmer: a bright row must not flash as it leaves
+comp_42=`    float3 lit = lerp(neon, float3(1.0, 0.92, 0.80), loud*0.30)*loud*panel*1.35*saturate(0.15 + 0.45*z);
+comp_43=`    float3 road = float3(0.015, 0.008, 0.04) + (neon*edge*(0.45 + 0.35*q5) + lit)*(1 - far);
+comp_44=`    // the far road sinks into dark haze, under a thin line of light at the horizon
+comp_45=`    road = lerp(road, float3(0.16, 0.03, 0.20), far*far);
+comp_46=`    road += float3(1.0, 0.30, 0.55)*exp(-down*90)*0.5;
+comp_47=`    // the sun glints down the middle
+comp_48=`    road += float3(1.0, 0.30, 0.30)*exp(-p.x*p.x*40)*0.12*(0.6 + q3)*saturate(1 - down*2.0);
+comp_49=`    ret = down > 0 ? road : sky;
+comp_50=`}
