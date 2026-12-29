@@ -32,7 +32,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Cloud Tunnel | 3D noise and a loop in the warp shader |
 | Echo Crater | A composite shader that traces a crater in 3D, while the warp shader rolls each sound outwards as a wall |
 | Ferrofluid | A composite shader that traces a changing blob of magnetic liquid in 3D, with 150 points drawn out by 12 bands of the spectrum |
-| Firefly Physics | 512 dots that keep their position and speed in `megabuf`, with motion vectors and a glow that suits any screen size |
+| Firefly Physics | 512 dots that keep their position and speed in `megabuf`, some of which burst into sparks, with motion vectors |
 | Folded Glass | A kaleidoscope whose mirrors change with the mid notes |
 | Fractal Weather | A Julia set with feedback |
 | Hall of Lanterns | Repeated shapes that contain the whole picture, each growing with its own range of notes |
