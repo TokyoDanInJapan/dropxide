@@ -90,7 +90,7 @@ Then press **Listen to a microphone or input** and choose **MilkDroxide**. The i
 
 ### WebGPU on Linux
 
-Chromium enables WebGPU by default only on some Linux GPUs. If the page says it cannot start, look at `chrome://gpu`.
+Chromium enables WebGPU by default only on some Linux GPUs. If the page says that it cannot run, look at `chrome://gpu`.
 
 ## Publish it
 

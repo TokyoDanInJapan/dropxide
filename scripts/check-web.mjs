@@ -59,7 +59,7 @@ try {
   });
   const run = async (expression) => (await send("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true, returnByValue: true })).result.value;
   await Promise.all([send("Runtime.enable"), send("Log.enable"), send("Page.enable")]);
-  await send("Page.navigate", { url: new URL("/?seed=1&every=1", address ?? `http://127.0.0.1:${server.address().port}`).href });
+  const url = new URL("/?seed=1&every=1", address ?? `http://127.0.0.1:${server.address().port}`).href;
 
   const until = async (test, what, ms = 20_000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
@@ -70,10 +70,27 @@ try {
     }
     throw new Error(`timed out waiting for ${what}: ${await run("document.body.innerText")}`);
   };
+
+  mkdirSync(outDir, { recursive: true });
+  // as in a browser without WebGPU, then on a computer without a usable GPU
+  for (const [name, source, reason] of [
+    ["No WebGPU", `Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined })`, "turned off in this browser"],
+    ["No GPU", `GPU.prototype.requestAdapter = async () => null`, "no graphics hardware"],
+  ]) {
+    const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source });
+    await send("Page.navigate", { url });
+    await until(`document.getElementById("unsupported")?.checkVisibility() && document.getElementById("start").hidden
+      && document.getElementById("reason").textContent.includes("${reason}")`, `the error page for ${name}`);
+    const { data } = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    console.log(`${name}: explained`);
+  }
+
+  await send("Page.navigate", { url });
   await until(`document.readyState === "complete"`, "the page");
   await run(`document.getElementById("auto").checked = false; document.getElementById("go").click()`);
 
-  mkdirSync(outDir, { recursive: true });
   for (const name of JSON.parse(readFileSync(new URL("../web/presets/index.json", import.meta.url)))) {
     await until(`document.body.dataset.frames > 0`, "the first frame");
     await run(`{ const s = document.getElementById("presets"); s.value = ${JSON.stringify(name)};

@@ -12,9 +12,10 @@
          padding: 10px 14px; background: #000a; transition: opacity .3s; }
   body.idle #bar:not(:focus-within) { opacity: 0; }
   #status { flex: 1; min-width: 12em; white-space: pre-line; }
-  #start { position: fixed; inset: 0; display: grid; place-content: center; gap: 16px; padding: 24px;
+  #start, #unsupported { position: fixed; inset: 0; display: grid; place-content: center; gap: 16px; padding: 24px;
            background: #000d; text-align: center; }
-  #start p { max-width: 34em; line-height: 1.5; margin: 0; }
+  #start p, #unsupported p { max-width: 34em; line-height: 1.5; margin: 0; }
+  #unsupported h1 { font-size: 1.6em; margin: 0; }
   [hidden] { display: none !important; }
   button, select { font: inherit; padding: 6px 12px; }
 </style>
@@ -37,6 +38,10 @@
   <p><strong>Photosensitivity warning.</strong> The visuals flash and change contrast rapidly.
   They can cause seizures in people with photosensitive epilepsy.</p>
   <p><button id="go">Start</button></p>
+</div>
+<div id="unsupported" role="alert" hidden>
+  <h1>MilkDroxide cannot run here</h1>
+  <p id="reason"></p>
 </div>
 <script type="module" src="main.js"></script>
 </body>

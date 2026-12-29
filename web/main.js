@@ -210,10 +210,31 @@ function tick(now) {
 const hdr = matchMedia("(dynamic-range: high)");
 const setGlow = () => player?.set_glow($("glow").checked, hdr.matches);
 
+// Why WebGPU cannot draw here, or undefined if it can.
+async function findProblem() {
+  if (!isSecureContext) {
+    return "MilkDroxide draws with WebGPU, which browsers allow only on secure pages. Open this page with an address that starts with https://.";
+  }
+  if (!navigator.gpu) {
+    return "MilkDroxide draws with WebGPU, which is missing or turned off in this browser. Update the browser, or try the latest version of Chrome, Edge, Firefox or Safari.";
+  }
+  if (!await navigator.gpu.requestAdapter().catch(() => null)) {
+    return "MilkDroxide draws with WebGPU, but this browser found no graphics hardware that it can use. Turn on graphics acceleration in the browser's settings, update your graphics driver, then restart the browser.";
+  }
+}
+
+const supported = findProblem().then((problem) => {
+  if (!problem) return true;
+  $("reason").textContent = problem;
+  $("start").hidden = $("bar").hidden = true;
+  $("unsupported").hidden = false;
+  return false;
+});
+
 async function start() {
   $("start").hidden = true;
+  if (!await supported) return;
   try {
-    if (!navigator.gpu) throw new Error("this browser has no WebGPU");
     const [names] = await Promise.all([fetch("presets/index.json").then((r) => r.json()), init()]);
     for (const name of names) {
       addPreset(name, await fetch(`presets/${encodeURIComponent(name)}.milk`).then((r) => r.text()));
