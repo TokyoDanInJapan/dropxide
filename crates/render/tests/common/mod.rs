@@ -1,6 +1,7 @@
 //! Renders presets off screen, for tests and the `snapshot` example.
 
 use milkdroxide_core::audio::{test_signal, Analyser, WAVE_SAMPLES};
+use milkdroxide_core::blend::Kind;
 use milkdroxide_core::engine::{Engine, DEFAULT_GRID};
 use milkdroxide_render::Renderer;
 
@@ -56,12 +57,22 @@ impl Offscreen {
     /// Change to another preset over `seconds`.
     #[allow(dead_code)] // not every user of this module changes preset
     pub fn blend(&mut self, preset: &str, seconds: f64) {
+        self.blend_as(preset, seconds, None);
+    }
+
+    /// The same, in a pattern of the caller's choice.
+    #[allow(dead_code)]
+    pub fn blend_as(&mut self, preset: &str, seconds: f64, kind: Option<Kind>) {
         let [w, h] = self.renderer.size();
         let mut engine = Engine::new(preset, w, h, DEFAULT_GRID, 1);
+        engine.set_enhanced(self.engine.enhanced());
         let (programs, warnings) = pollster::block_on(self.renderer.prepare(&engine.shaders));
         engine.warnings.extend(warnings);
         std::mem::swap(&mut self.engine, &mut engine);
-        self.engine.blend_from(engine, seconds);
+        match kind {
+            Some(kind) => self.engine.blend_with(engine, seconds, kind),
+            None => self.engine.blend_from(engine, seconds),
+        }
         self.renderer.blend_programs(programs);
     }
 

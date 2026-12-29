@@ -2,6 +2,7 @@
 #![cfg(target_arch = "wasm32")]
 
 use milkdroxide_core::audio::{test_signal, Analyser, WAVE_SAMPLES};
+use milkdroxide_core::blend::Kind;
 use milkdroxide_core::engine::{Engine, DEFAULT_GRID};
 use milkdroxide_render::{Programs, Renderer, ENHANCED_DETAIL};
 use std::cell::{Cell, RefCell};
@@ -37,6 +38,8 @@ pub struct Player {
     /// Counts calls to `load`, so that a slow preset cannot replace a newer one.
     loads: Rc<Cell<u32>>,
     enhanced: bool,
+    /// The pattern for every change of preset, if the page chose one.
+    transition: Option<Kind>,
     /// Seconds for which the preset has been too slow.
     slow: f64,
     /// The page's limit in frames per second, or infinity.
@@ -95,6 +98,7 @@ impl Player {
             next: Default::default(),
             loads: Default::default(),
             enhanced: false,
+            transition: None,
             slow: 0.0,
             limit: f64::INFINITY,
             analyser: Analyser::default(),
@@ -144,6 +148,13 @@ impl Player {
             e.set_enhanced(on);
         }
         self.restore_detail();
+    }
+
+    /// Change presets in the pattern with this name every time, such as
+    /// "honeycomb". Any other name goes back to a random one each time. Classic
+    /// mode only uses the patterns that MilkDrop has.
+    pub fn set_transition(&mut self, name: &str) {
+        self.transition = Kind::named(name);
     }
 
     /// Make bright parts of the picture glow, or stop. `hdr` says that the
@@ -226,7 +237,11 @@ impl Player {
             engine.set_enhanced(self.enhanced);
             match self.engine.take() {
                 Some(old) if blend > 0.0 => {
-                    engine.blend_from(old, blend);
+                    let classic = |k: &Kind| Kind::CLASSIC.contains(k);
+                    match self.transition.filter(|k| self.enhanced || classic(k)) {
+                        Some(kind) => engine.blend_with(old, blend, kind),
+                        None => engine.blend_from(old, blend),
+                    }
                     self.renderer.blend_programs(programs);
                 }
                 _ => self.renderer.set_programs(programs),

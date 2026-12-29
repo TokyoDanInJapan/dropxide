@@ -95,7 +95,7 @@ fn pass(device: &wgpu::Device, shader: &Shader, output: Option<wgpu::TextureForm
             &[Some(super::mesh_layout())],
             wgpu::PrimitiveTopology::TriangleList,
             FEEDBACK,
-            Some(super::blend(false)),
+            Some(super::layer_blend()),
         )],
     };
     Pass {

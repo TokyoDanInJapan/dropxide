@@ -10,15 +10,16 @@ A MilkDrop 2 music visualiser for the browser, written in Rust and compiled to W
 
 MilkDroxide plays MilkDrop 1 and 2 presets, including those with their own warp and composite shaders. If a shader does not compile, the preset plays with the default look and the page says so.
 
-Presets blend into each other as in MilkDrop, in a random pattern across the screen. The page changes preset every 16 to 26 seconds. To stay on one preset, open **Presets** and clear **Change automatically**, or press <kbd>A</kbd>. You can also choose a longer time there. For any other interval, add the seconds to the address, for example `?every=45`.
+Presets blend into each other in a random pattern across the screen. Classic mode has MilkDrop's three patterns: a wipe, clouds and a circle. Enhanced mode adds eleven more, and never uses the same one twice running. The page changes preset every 16 to 26 seconds. To stay on one preset, open **Presets** and clear **Change automatically**, or press <kbd>A</kbd>. You can also choose a longer time there. For any other interval, add the seconds to the address, for example `?every=45`.
 
 ### Enhanced mode
 
-Enhanced mode improves on MilkDrop's drawing and is the default. For Classic mode, which matches MilkDrop, clear **Enhanced** in **Settings** or add `?classic` to the address. So far Enhanced changes three things:
+Enhanced mode improves on MilkDrop's drawing and is the default. For Classic mode, which matches MilkDrop, clear **Enhanced** in **Settings** or add `?classic` to the address. So far Enhanced changes four things:
 
 - **Lines and dots** have soft edges. They stay in proportion on high-resolution screens instead of becoming hair-thin.
 - **The picture** is drawn at up to twice the resolution each way, to a limit of 3840 × 2160 pixels. Trails stay sharper and shapes have smoother edges.
 - **Motion** follows smooth curves between the points where the preset works it out, instead of straight-sided triangles.
+- **Changes of preset** have eleven more patterns: a spiral, a clock hand, a flower, a honeycomb, blinds, raindrops, ink, melting columns, a zoom, fans, and rings that the bass drives outwards. Their shapes are sharp, because each pixel changes over on its own. Some carry the picture along with them, and some have a thin line of soft light on the moving edge. To see one pattern every time, add its name to the address, for example `?transition=honeycomb`.
 
 Some presets have a warp shader that compares pixels, or uses a blurred copy of the picture. Their patterns depend on the resolution, so these presets stay at the normal one. The few that also round colours to steps keep Classic's jagged lines, because their patterns grow from them. Presets that run below 50 frames per second for two seconds also return to it.
 
@@ -42,7 +43,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Midnight Drive | A composite shader that traces a road of tiles in 3D. The spectrum lights them, raises them and lowers them |
 | Millennium | Fireworks over a river city that bounces and sways: custom waves carry 768 sparks, and each kick sets off a rocket |
 | Negative Space | Cut paper made only from shapes, with no shaders or feedback |
-| Orrery | Planets on rings that spin on every axis like a gyroscope, each with its own notes, seen by a camera that circles them. A spring moves the planets on at each beat |
+| Orrery | Planets on rings that spin on every axis like a gyroscope, each with its own notes, seen by a camera that circles them. Each beat sends a push out from the sun that turns the rings and hurries the planets |
 | Rainy Window | Drops that change shape, pulse with the sound and bend the light of a city passing by, drawn with 97 custom shapes |
 | Rose Window | A flight along a tunnel of stained glass, whose rings turn and open with different notes |
 | Silk Attractor | 2,048 dots that follow an equation, lit as cloth that tumbles in 3D while the music wrings and ripples it |
@@ -155,7 +156,7 @@ cargo run --release -p milkdroxide-render --example snapshot -- out 300 640x480 
 cargo run --release -p milkdroxide-render --example review -- out 480x270 web/presets/*.milk
 ```
 
-GitHub runs these checks on every push and pull request, except `shaders`, `snapshot` and `review`. It has no graphics card, so it draws the pixels in software.
+GitHub runs these checks on every push and pull request, except `shaders`, `snapshot`, `review` and `transitions`. It has no graphics card, so it draws the pixels in software.
 
 `check-web.mjs` needs a Chromium with software WebGPU. Playwright's build works. Set `CHROME` to its path.
 
@@ -166,6 +167,8 @@ GitHub runs these checks on every push and pull request, except `shaders`, `snap
 `shaders` compiles every shader in the presets you name and checks the result.
 
 `review` draws each preset at several moments, with sound and in silence. It also measures how much the picture flashes and moves.
+
+`transitions` draws six moments of each way that one preset can replace another, and counts the flashes during the change by the rules of the web accessibility guidelines (WCAG). Run it with no arguments to see how to use it.
 
 `snapshot` writes one PNG per preset. Put `--enhanced` first to use Enhanced mode, or `--enhanced=1` for its lines and motion without the extra resolution. Put `--glow` before that to add glow. Sound, time and random numbers are the same on every run, so you can compare pictures between versions.
 
