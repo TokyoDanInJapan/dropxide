@@ -40,7 +40,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Iron Garden | Repeated shapes, lit as liquid metal, on twelve stems that grow with their own notes |
 | Knot Theory | Custom waves drawn as knots in 3D, which change shape every eight beats |
 | Midnight Drive | A composite shader that traces a road of tiles in 3D. The spectrum lights them, raises them and lowers them |
-| Millennium | MilkDrop 1 features only: waves, video echo, borders and per-pixel equations |
+| Millennium | Fireworks over a river city: custom waves carry 768 sparks, and each kick sets off a rocket |
 | Negative Space | Cut paper made only from shapes, with no shaders or feedback |
 | Orrery | Planets that grow with their own notes, driven by a spring that moves on one notch at each beat |
 | Rainy Window | Drops that bend the light of a city passing by, drawn with 97 custom shapes |
