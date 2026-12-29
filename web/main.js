@@ -278,6 +278,7 @@ async function start() {
     resize();
     player = await Player.create($("canvas"));
     player.set_enhanced($("enhanced").checked);
+    if (query.has("transition")) player.set_transition(query.get("transition"));
     setGlow();
     if ($("status").textContent === "Loading…") status("");
     const asked = query.get("preset");

@@ -1,7 +1,7 @@
 //! Runs a preset: feeds its equations each frame and collects what to draw.
 
 use crate::audio::Sound;
-use crate::blend::Pattern;
+use crate::blend::{Builder, Kind, Mask};
 use crate::constants::{Blur, Inputs, Random};
 use crate::eel::{Context, Globals, Program};
 use crate::geometry::{
@@ -160,7 +160,12 @@ struct Transition {
     old: Engine,
     elapsed: f64,
     duration: f64,
-    pattern: Pattern,
+    /// The pattern, which may take a few frames to make. The change waits for
+    /// it, showing the old preset alone.
+    pattern: Builder,
+    /// The usual time between frames in seconds, or 0 before the first. Uneven
+    /// frames would otherwise make the pattern stir the picture in jerks.
+    interval: f64,
 }
 
 /// MilkDrop's `CosineInterp`.
@@ -204,6 +209,12 @@ pub struct Frame {
     /// While one preset replaces another, how far each mesh vertex has changed
     /// over, from 0 to 1. Otherwise empty.
     pub mix: Vec<f32>,
+    /// Meanwhile, which presets show in each cell of the mesh: 1 for the old
+    /// one, 2 for the new one, 3 for both.
+    pub layers: Vec<u8>,
+    /// Meanwhile, how to mix the presets pixel by pixel. Without this, the
+    /// pattern is no finer than [`Frame::mix`].
+    pub mask: Option<Mask>,
     /// [`Frame::uniforms`] of the preset being replaced.
     pub old_uniforms: Option<Box<[f32; UNIFORMS]>>,
 }
@@ -238,6 +249,8 @@ pub struct Engine {
     size: [f64; 2],
     random: Random,
     transition: Option<Box<Transition>>,
+    /// The pattern in which this preset took over, so that the next differs.
+    arrived_by: Option<Kind>,
     pub shaders: Shaders,
     /// Problems found while loading. The preset still runs without the parts
     /// they name.
@@ -369,6 +382,7 @@ impl Engine {
             hue,
             random,
             transition: None,
+            arrived_by: None,
             shaders,
             globals,
             shared: Shared::new(&mut ctx),
@@ -431,9 +445,14 @@ impl Engine {
         self.enhanced = on;
         // its pattern no longer fits the mesh
         self.transition = None;
-        self.frame.mix.clear();
+        self.end_blend();
         self.frame.grid = self.grid.map(|g| if on { g * FINER } else { g });
         self.reset_mesh();
+    }
+
+    /// Whether [`Engine::set_enhanced`] turned Enhanced mode on.
+    pub fn enhanced(&self) -> bool {
+        self.enhanced
     }
 
     /// Whether to draw smooth lines.
@@ -443,14 +462,34 @@ impl Engine {
         self.enhanced && !warps.any(|w| w.rounds_colours)
     }
 
+    fn end_blend(&mut self) {
+        self.frame.mix.clear();
+        self.frame.layers.clear();
+        self.frame.mask = None;
+    }
+
     /// Take over from `old` gradually, in a random pattern across the screen.
     /// The renderer needs [`Frame::mix`] and both presets' shaders to show it.
     /// If `old` was itself still taking over from another preset, that one goes
     /// at once.
-    pub fn blend_from(&mut self, mut old: Engine, seconds: f64) {
+    pub fn blend_from(&mut self, old: Engine, seconds: f64) {
+        self.blend(old, seconds, None);
+    }
+
+    /// The same, in a pattern of the caller's choice. Classic mode only uses
+    /// MilkDrop's own, so there any other choice gives a random one.
+    pub fn blend_with(&mut self, old: Engine, seconds: f64, kind: Kind) {
+        let allowed = self.enhanced || Kind::CLASSIC.contains(&kind);
+        self.blend(old, seconds, allowed.then_some(kind));
+    }
+
+    fn blend(&mut self, mut old: Engine, seconds: f64, kind: Option<Kind>) {
         if old.frame.grid != self.frame.grid || !(seconds > 0.0) {
             return;
         }
+        let random = || Kind::random(&mut self.globals, self.enhanced, old.arrived_by);
+        let kind = kind.unwrap_or_else(random);
+        self.arrived_by = Some(kind);
         old.transition = None;
         // motion vectors trace this, so it must match the picture on screen
         self.frame.mesh.clone_from(&old.frame.mesh);
@@ -460,7 +499,8 @@ impl Engine {
         }
         let aspect = Aspect::new(self.size[0], self.size[1]);
         self.transition = Some(Box::new(Transition {
-            pattern: Pattern::random(&mut self.globals, self.frame.grid, aspect),
+            pattern: Builder::new(kind, &mut self.globals, self.frame.grid, aspect),
+            interval: 0.0,
             old,
             elapsed: 0.0,
             duration: seconds,
@@ -549,7 +589,11 @@ impl Engine {
         let smooth = self.smooth();
         let mut transition = self.transition.take();
         if let Some(t) = &mut transition {
-            t.elapsed += dt;
+            if let Some(pattern) = t.pattern.work() {
+                t.elapsed += dt * pattern.pace(sound.now[0]);
+                let first = t.interval == 0.0;
+                t.interval += (dt - t.interval) * if first { 1.0 } else { 0.05 };
+            }
         }
         let mut transition = transition.filter(|t| t.elapsed < t.duration);
 
@@ -564,7 +608,7 @@ impl Engine {
             self.mix_settings(&t.old, progress);
             let old = &mut t.old;
             morph = Some((old.ctx.vars[old.vars.wave_mode], ease(progress)));
-            (old, &t.pattern, progress, host, q)
+            (old, t.pattern.ready(), t.interval, progress, host, q)
         });
 
         self.frame.before_warp.clear();
@@ -572,27 +616,42 @@ impl Engine {
         self.frame.after_warp.smooth = smooth;
         self.motion_vectors(); // these trace last frame's mesh
         self.warp(&host, &q, aspect);
-        self.frame.mix.clear();
-        if let Some((old, pattern, progress, host, q)) = &mut old {
+        self.end_blend();
+        if let Some((old, pattern, interval, progress, host, q)) = &mut old {
             old.warp(host, q, aspect);
-            self.frame.mix.extend(pattern.at(*progress));
+            match pattern {
+                Some(pattern) => {
+                    self.frame.mix.extend(pattern.at(*progress));
+                    self.frame.layers.extend(pattern.layers(*progress));
+                    self.frame.mask = pattern.mask(*progress);
+                }
+                // until the pattern is ready, only the old preset shows
+                None => {
+                    let [gx, gy] = self.frame.grid;
+                    self.frame.mix.resize(self.frame.mesh.len(), 0.0);
+                    self.frame.layers.resize(gx * gy, 1);
+                }
+            }
             let verts = self.frame.mesh.iter_mut().zip(&old.frame.mesh);
             for ((new, old), mix) in verts.zip(&self.frame.mix) {
                 for i in 2..4 {
                     new[i] = new[i] * mix + old[i] * (1.0 - mix);
                 }
             }
+            if let Some(pattern) = pattern {
+                pattern.stir(*progress, *interval * 60.0, &mut self.frame.mesh, aspect);
+            }
         }
 
         let mut out = std::mem::take(&mut self.frame.after_warp);
         out.clear();
-        let alpha = old.as_ref().map_or(1.0, |o| o.2);
+        let alpha = old.as_ref().map_or(1.0, |o| o.3);
         self.draw_shapes(&mut out, &host, &q, aspect, alpha);
-        if let Some((old, _, progress, host, q)) = &mut old {
+        if let Some((old, _, _, progress, host, q)) = &mut old {
             old.draw_shapes(&mut out, host, q, aspect, 1.0 - *progress);
         }
         self.draw_waves(&mut out, &host, &q, sound, aspect, scale, alpha);
-        if let Some((old, _, progress, host, q)) = &mut old {
+        if let Some((old, _, _, progress, host, q)) = &mut old {
             let scale = old.ctx.vars[old.vars.wave_scale];
             old.draw_waves(&mut out, host, q, sound, aspect, scale, 1.0 - *progress);
         }
@@ -609,7 +668,7 @@ impl Engine {
         self.frame.blur = blur;
         self.frame.uniforms = self.constants(sound, fps, &q, blur);
         // both presets read the same blurred pictures, so both need its range
-        self.frame.old_uniforms = old.and_then(|(old, _, _, _, q)| {
+        self.frame.old_uniforms = old.and_then(|(old, _, _, _, _, q)| {
             let uniforms = old.constants(sound, fps, &q, blur);
             old.frame_no += 1;
             uniforms
@@ -999,6 +1058,152 @@ mod tests {
         b.advance(&Sound::default(), 0.11, 10.0);
         assert!(b.frame.mix.is_empty() && b.frame.after_warp.vertices.is_empty());
         assert_eq!(b.frame.decay, 0.0);
+    }
+
+    #[test]
+    fn classic_mode_blends_as_milkdrop_does_and_enhanced_mode_in_more_ways() {
+        let kinds = |enhanced: bool| {
+            let mut kinds = Vec::new();
+            let mut e = Engine::new("", 640, 480, DEFAULT_GRID, 7);
+            e.set_enhanced(enhanced);
+            for seed in 0..60 {
+                let mut next = Engine::new("", 640, 480, DEFAULT_GRID, seed);
+                next.set_enhanced(enhanced);
+                next.blend_from(e, 1.0);
+                // a pattern that MilkDrop lacks takes a few frames to make
+                for _ in 0..12 {
+                    next.advance(&Sound::default(), 0.02, 50.0);
+                }
+                let f = &next.frame;
+                let cells = f.grid[0] * f.grid[1];
+                assert_eq!((f.mix.len(), f.layers.len()), (f.mesh.len(), cells));
+                // only patterns that MilkDrop lacks are finer than the mesh
+                let kind = next.arrived_by.unwrap();
+                assert_eq!(f.mask.is_some(), !Kind::CLASSIC.contains(&kind));
+                assert!(f.mesh.iter().flatten().all(|v| v.is_finite()));
+                kinds.push(kind);
+                e = next;
+            }
+            kinds
+        };
+        assert!(kinds(false).iter().all(|k| Kind::CLASSIC.contains(k)));
+        let enhanced = kinds(true);
+        assert!(Kind::CLASSIC.iter().all(|k| enhanced.contains(k)));
+        assert!(enhanced.iter().any(|k| !Kind::CLASSIC.contains(k)));
+        assert!(enhanced.windows(2).all(|w| w[0] != w[1]));
+    }
+
+    #[test]
+    fn a_chosen_pattern_stirs_the_picture_only_while_it_lasts() {
+        for kind in Kind::ALL {
+            let mut still = engine("warp=0\n");
+            still.set_enhanced(true);
+            still.advance(&Sound::default(), 0.1, 60.0);
+            let rest = still.frame.mesh.clone();
+            let mut e = engine("warp=0\n");
+            e.set_enhanced(true);
+            e.blend_with(still, 1.0, kind);
+            let apart = |mesh: &[MeshVertex]| {
+                let pairs = mesh.iter().flatten().zip(rest.iter().flatten());
+                pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+            };
+            let mut moved = false;
+            for _ in 0..45 {
+                // loud bass must not keep a pattern from ending
+                let sound = Sound {
+                    now: [3.0; 3],
+                    ..Default::default()
+                };
+                e.advance(&sound, 0.04, 25.0);
+                moved |= apart(&e.frame.mesh) > 1e-4;
+            }
+            let stirs = [Kind::Raindrops, Kind::Melt, Kind::Zoom, Kind::Pulse];
+            let turns = [Kind::Spiral, Kind::Fans];
+            assert_eq!(
+                moved,
+                stirs.contains(&kind) || turns.contains(&kind),
+                "{kind:?}"
+            );
+            assert!(e.frame.mix.is_empty() && e.frame.mask.is_none(), "{kind:?}");
+            assert!(apart(&e.frame.mesh) < 1e-6, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn uneven_frames_stir_the_picture_evenly() {
+        let mut still = engine("warp=0\n");
+        still.set_enhanced(true);
+        still.advance(&Sound::default(), 0.1, 60.0);
+        let rest = still.frame.mesh[0][2];
+        let mut e = engine("warp=0\n");
+        e.set_enhanced(true);
+        e.blend_with(still, 2.0, Kind::Zoom);
+        let mut moves = Vec::new();
+        for frame in 0..90 {
+            // every other frame arrives late
+            let dt = if frame % 2 == 0 {
+                1.0 / 60.0
+            } else {
+                1.0 / 30.0
+            };
+            e.advance(&Sound::default(), dt, 40.0);
+            moves.push(e.frame.mesh[0][2] - rest);
+        }
+        // while the zoom is at full strength, a late frame moves the picture
+        // as far as an early one
+        for pair in moves[25..70].windows(2) {
+            let ratio = pair[1] / pair[0];
+            assert!(pair[0] > 0.005 && (0.97..1.03).contains(&ratio), "{pair:?}");
+        }
+    }
+
+    #[test]
+    fn a_pattern_waits_until_it_is_made_and_shows_the_old_preset_meanwhile() {
+        let mut old = engine("fDecay=0.5\n");
+        old.set_enhanced(true);
+        let mut e = engine("fDecay=1\n");
+        e.set_enhanced(true);
+        e.blend_with(old, 1.0, Kind::Ink);
+        let mut waited = 0;
+        while e.frame.mask.is_none() {
+            e.advance(&Sound::default(), 0.01, 100.0);
+            waited += 1;
+            assert!(waited < 30);
+            if e.frame.mask.is_none() {
+                let f = &e.frame;
+                assert!(f.mix.len() == f.mesh.len() && f.mix.iter().all(|m| *m == 0.0));
+                assert!(f.layers.iter().all(|l| *l == 1) && f.decay == 127.0 / 255.0);
+            }
+        }
+        // the change only starts to take its time once the pattern is there
+        assert!(
+            waited > 2 && e.frame.decay < 0.52,
+            "{waited} {}",
+            e.frame.decay
+        );
+    }
+
+    #[test]
+    fn classic_mode_refuses_other_patterns_and_a_refused_blend_uses_no_randomness() {
+        let blend = |refused: bool| {
+            let mut e = engine("");
+            if refused {
+                e.blend_from(engine(""), 0.0);
+                let mut finer = engine("");
+                finer.set_enhanced(true);
+                e.blend_from(finer, 1.0);
+                assert!(e.arrived_by.is_none());
+            }
+            e.blend_from(engine(""), 1.0);
+            e.advance(&Sound::default(), 0.5, 60.0);
+            (e.arrived_by, e.frame.mix.clone())
+        };
+        assert_eq!(blend(false), blend(true));
+        let mut e = engine("");
+        e.blend_with(engine(""), 1.0, Kind::Zoom);
+        assert!(Kind::CLASSIC.contains(&e.arrived_by.unwrap()));
+        e.blend_with(engine(""), 1.0, Kind::Circle);
+        assert_eq!(e.arrived_by, Some(Kind::Circle));
     }
 
     #[test]

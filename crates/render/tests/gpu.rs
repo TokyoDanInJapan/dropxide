@@ -2,6 +2,7 @@
 
 mod common;
 use common::{gpu, Offscreen};
+use milkdroxide_core::blend::Kind;
 
 const SIZE: [u32; 2] = [160, 120];
 /// A preset that draws nothing and holds its picture still.
@@ -239,6 +240,140 @@ fn presets_blend_with_or_without_their_own_shaders() {
             "{:?}",
             pixel(&end, 80, 60)
         );
+    }
+}
+
+/// A preset whose whole picture is one shade of grey, with or without a shader.
+fn grey(v: f64, own: bool) -> String {
+    match own {
+        true => shader("comp", &format!("shader_body {{\nret = {v};\n}}")) + BLANK,
+        false => format!("{BLANK}ob_size=1\nob_r={v}\nob_g={v}\nob_b={v}\nob_a=1\n"),
+    }
+}
+
+/// The darkest and brightest pixel, and the average.
+fn range(img: &[u8]) -> (u8, u8, f64) {
+    let values = || img.iter().step_by(4);
+    let sum = values().map(|v| *v as f64).sum::<f64>();
+    let (low, high) = (values().min().unwrap(), values().max().unwrap());
+    (*low, *high, sum / (img.len() / 4) as f64)
+}
+
+/// The most that the line of light on the moving edge may add.
+const EDGE: u8 = 52;
+
+#[test]
+fn every_pattern_goes_steadily_from_the_old_picture_to_the_new() {
+    for size in [SIZE, [90, 160]] {
+        for kind in Kind::ALL {
+            let mut o = Offscreen::new(gpu(), &grey(0.2, true), size, true);
+            o.engine.set_enhanced(true);
+            o.renderer.set_detail(milkdroxide_render::ENHANCED_DETAIL);
+            assert_eq!(range(&o.run(2)), (51, 51, 51.0));
+            o.blend_as(&grey(0.6, true), 1.0, Some(kind));
+            let fine = !Kind::CLASSIC.contains(&kind);
+            let mut last = 51.0;
+            let (mut frames, mut sharp, mut lit) = (0, false, false);
+            loop {
+                let img = o.run(1);
+                let (low, high, mean) = range(&img);
+                frames += 1;
+                // the picture itself stays opaque
+                assert!(img.iter().skip(3).step_by(4).all(|a| *a == 255));
+                if o.engine.frame.mix.is_empty() {
+                    // the new preset alone, with nothing left over
+                    assert_eq!((low, high), (153, 153), "{kind:?}");
+                    break;
+                }
+                if fine && o.engine.frame.mask.is_none() {
+                    // a fine pattern takes a few frames to make, and until
+                    // then the old preset shows alone
+                    assert!((low, high) == (51, 51) && frames < 12, "{kind:?}");
+                    continue;
+                }
+                // never a hole or a flash, and never a step back
+                assert!(low >= 50 && high <= 154 + EDGE, "{kind:?}: {low} to {high}");
+                assert!(mean > last - 1.0, "{kind:?}: {last} then {mean}");
+                // the first and last frames are almost all one preset
+                let limit = if frames == 1 { 55.0 } else { last + 10.0 };
+                assert!(
+                    mean < limit,
+                    "{kind:?}: {last} then {mean} on frame {frames}"
+                );
+                // a fine pattern shows both presets untouched side by side
+                sharp |= low <= 52 && high >= 152;
+                lit |= high > 157;
+                last = mean;
+                assert!(frames < 200, "{kind:?} never ends");
+            }
+            assert!(last > 149.0, "{kind:?} ended from {last}");
+            assert!(sharp || !fine, "{kind:?}");
+            assert!(!lit || fine, "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn fine_patterns_blend_presets_with_or_without_their_own_shaders() {
+    let kinds = [Kind::Honeycomb, Kind::Raindrops, Kind::Zoom, Kind::Clock];
+    for (i, (from, to)) in [(false, false), (false, true), (true, false), (true, true)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut o = Offscreen::new(gpu(), &grey(0.2, from), SIZE, true);
+        o.engine.set_enhanced(true);
+        o.run(2);
+        o.blend_as(&grey(0.6, to), 1.0, Some(kinds[i]));
+        let (low, high, _) = range(&o.run(30));
+        assert!(o.engine.frame.mask.is_some());
+        // A preset without a shader shows the picture that both share. A shader
+        // that ignores that picture leaves it dark, so expect no more of the
+        // parts that have changed over than that they do not flash.
+        let dark = if from && !to { 0 } else { 20 };
+        assert!(
+            low >= dark && high <= 155 + EDGE,
+            "{from} {to}: {low} to {high}"
+        );
+        // another change may start before this one ends, and the picture may
+        // change shape
+        o.blend_as(&grey(0.4, from), 0.5, Some(kinds[3 - i]));
+        o.run(10);
+        o.renderer.resize(90, 160);
+        o.engine.resize(90, 160);
+        let (low, high, _) = range(&o.run(10));
+        assert!(high <= 155 + EDGE, "{from} {to}: {low} to {high}");
+        // the pattern took a few frames to make before the change began
+        let (low, high, _) = range(&o.run(22));
+        assert!(o.engine.frame.mix.is_empty());
+        assert!(low >= 100 && high <= 104, "{from} {to}: {low} to {high}");
+    }
+}
+
+#[test]
+fn a_shader_that_leaves_pixels_out_still_leaves_the_picture_opaque() {
+    let white = shader("comp", "shader_body {\nret = 1;\n}") + BLANK;
+    // The new warp shader draws nothing at all, and the new composite shader
+    // draws half the screen. Nothing reads the alpha that the warp pass leaves,
+    // so only the composite pass shows here.
+    let warp = shader("warp", "shader_body {\nclip(uv.x - 2);\nret = 0;\n}");
+    let comp = "shader_body {\nclip(uv.y - 0.5);\nret = 1;\n}";
+    let clipped = warp + &shader("comp", comp) + BLANK;
+    for kind in [Kind::Plasma, Kind::Zoom] {
+        let mut o = Offscreen::new(gpu(), &white, SIZE, true);
+        o.engine.set_enhanced(true);
+        o.run(2);
+        o.blend_as(&clipped, 1.0, Some(kind));
+        for frames in [25, 15] {
+            let img = o.run(frames);
+            // part of the picture is part way through the change
+            let mix = &o.engine.frame.mix;
+            assert!(mix.iter().any(|m| *m > 0.2 && *m < 0.8), "{kind:?}");
+            // Where only the new preset is drawn, what it leaves out is black.
+            let odd = img
+                .chunks(4)
+                .find(|p| p[3] != 255 || (2..254).contains(&p[0]));
+            assert!(odd.is_none(), "{kind:?}: {odd:?}");
+        }
     }
 }
 

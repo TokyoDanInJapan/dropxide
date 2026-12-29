@@ -8,11 +8,13 @@ pub use custom::Programs;
 use bytemuck::{Pod, Zeroable};
 use custom::Resources;
 use glow::Glow;
+use milkdroxide_core::blend::{Map, Mask};
 use milkdroxide_core::engine::{Frame, Shaders};
 use milkdroxide_core::geometry::{Batch, Kind, Vertex};
 use std::future::Future;
 use std::mem::size_of;
 use std::ops::Range;
+use std::sync::Arc;
 
 const FEEDBACK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// How bright, as a multiple of white, the picture may get before glow is added.
@@ -34,6 +36,10 @@ struct Params {
     filters: u32,
     detail: f32,
     pad: u32,
+    /// The scale and offset of [`Mask`], or 0 to mix by the mesh, then half the
+    /// width of the line of light in pixels.
+    mask: [f32; 4],
+    edge: [f32; 4],
 }
 
 #[repr(C)]
@@ -99,6 +105,14 @@ pub struct Renderer {
     /// For drawing on the output, then for drawing on the glow's scene.
     composite: [wgpu::RenderPipeline; 2],
     copy: wgpu::RenderPipeline,
+    /// These write how far each pixel has changed over, on the feedback
+    /// textures and on the output.
+    mask: [wgpu::RenderPipeline; 2],
+    /// These make the picture opaque again, in the same two passes.
+    opaque: [wgpu::RenderPipeline; 2],
+    /// These light the moving edge, on the output and on the glow's scene.
+    edge: [wgpu::RenderPipeline; 2],
+    order: Order,
     /// Vertices drawn before the warp, for the warp, and after it.
     vertices: [Growable; 3],
     /// Triangles of the warp mesh: first all of them, for this grid, and then
@@ -146,7 +160,7 @@ impl Builder<'_> {
                 &[Some(mesh_layout())],
                 wgpu::PrimitiveTopology::TriangleList,
                 format,
-                Some(blend(false)),
+                Some(layer_blend()),
                 &[("highest", highest)],
             )
         })
@@ -226,6 +240,50 @@ fn blend(additive: bool) -> wgpu::BlendState {
             operation: wgpu::BlendOperation::Add,
         },
     }
+}
+
+/// How the warp and the finished picture are drawn. The alpha already in the
+/// picture says how much of it they replace: all of it, unless one preset is
+/// replacing another.
+pub(crate) fn layer_blend() -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::DstAlpha,
+            dst_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent::REPLACE,
+    }
+}
+
+/// Write alpha and leave the colour alone.
+fn alpha_only() -> wgpu::BlendState {
+    wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent::REPLACE,
+    }
+}
+
+/// A [`Map`] as a texture, and the map it holds.
+struct Order {
+    map: Option<Arc<Map>>,
+    group: wgpu::BindGroup,
+}
+
+/// A number from 0 to 1 as a 16-bit float.
+fn half(v: f32) -> u16 {
+    let bits = v.clamp(0.0, 1.0).to_bits();
+    let (exponent, fraction) = ((bits >> 23) as i32 - 112, bits & 0x7f_ffff);
+    let half = match exponent {
+        1.. => (exponent as u32) << 10 | fraction >> 13,
+        -9..=0 => (fraction | 0x80_0000) >> (14 - exponent),
+        _ => 0,
+    };
+    half as u16
 }
 
 /// The layout for a pass that reads one texture and one set of parameters.
@@ -310,17 +368,16 @@ fn triangles([gx, gy]: [usize; 2], shown: impl Fn(usize) -> bool) -> Vec<u32> {
         for x in 0..gx {
             let a = y * (gx + 1) + x;
             let c = a + gx + 1;
-            let corners = [a, a + 1, c, a + 1, c + 1, c];
-            if corners.iter().any(|&i| shown(i)) {
-                out.extend(corners.map(|i| i as u32));
+            if shown(y * gx + x) {
+                out.extend([a, a + 1, c, a + 1, c + 1, c].map(|i| i as u32));
             }
         }
     }
     out
 }
 
-/// Triangles to draw from the mesh buffers, and where their vertices start.
-type Layer = (Range<u32>, i32);
+/// Triangles to draw from the mesh buffers.
+type Layer = Range<u32>;
 
 fn mesh_layout() -> wgpu::VertexBufferLayout<'static> {
     const PARTS: [wgpu::VertexAttribute; 3] =
@@ -378,13 +435,25 @@ impl Renderer {
                 draw("smooth_fs", TriangleList),
             ],
         };
+        let mesh = |fs, format, blend| {
+            b.build(
+                ("screen_vs", fs),
+                &[Some(mesh_layout())],
+                TriangleList,
+                format,
+                Some(blend),
+            )
+        };
         let warp = b.build(
             ("warp_vs", "warp_fs"),
             &[Some(mesh_layout())],
             TriangleList,
             FEEDBACK,
-            Some(blend(false)),
+            Some(layer_blend()),
         );
+        let mask = [FEEDBACK, output].map(|format| mesh("mask_fs", format, alpha_only()));
+        let opaque = [FEEDBACK, output].map(|format| mesh("opaque_fs", format, alpha_only()));
+        let edge = [output, FEEDBACK].map(|format| mesh("edge_fs", format, blend(true)));
         let composite = b.composites("screen_vs", "composite_fs", output);
         let copy = b.build(("copy_vs", "copy_fs"), &[], TriangleList, FEEDBACK, None);
         let samplers = [wgpu::AddressMode::ClampToEdge, wgpu::AddressMode::Repeat].map(|mode| {
@@ -406,6 +475,18 @@ impl Renderer {
         let indices = Growable::new(&device, wgpu::BufferUsages::INDEX, 1 << 16);
         let size = Self::limit(&device, [width, height]);
         let targets = Self::targets(&device, &layout, &samplers, &params, size);
+        let order = Order {
+            map: None,
+            group: Self::order(
+                &device,
+                &queue,
+                &layout,
+                &samplers[0],
+                &params,
+                [1, 1],
+                &[0],
+            ),
+        };
         let mut resources = Resources::new(&device, &queue);
         resources.resize(&device, size, &targets.views);
         Self {
@@ -418,6 +499,10 @@ impl Renderer {
             draw,
             composite,
             copy,
+            mask,
+            opaque,
+            edge,
+            order,
             vertices,
             indices,
             grid: [0; 2],
@@ -447,6 +532,69 @@ impl Renderer {
             [&samplers[0], &samplers[1]].map(|s| simple_group(device, layout, view, s, params))
         });
         Targets { views, groups }
+    }
+
+    /// Make a texture of a [`Map`]'s values, and a bind group to read it with.
+    fn order(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        params: &wgpu::Buffer,
+        [width, height]: [u32; 2],
+        halves: &[u16],
+    ) -> wgpu::BindGroup {
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("order"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        queue.write_texture(
+            texture.as_image_copy(),
+            bytemuck::cast_slice(halves),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 2),
+                rows_per_image: Some(height),
+            },
+            size,
+        );
+        let view = texture.create_view(&Default::default());
+        simple_group(device, layout, &view, sampler, params)
+    }
+
+    /// Have the texture hold this frame's map, which lasts for a whole change.
+    fn update_order(&mut self, mask: Option<&Mask>) {
+        let map = mask.map(|m| &m.map);
+        let same = match (&self.order.map, map) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if let (false, Some(map)) = (same, map) {
+            let halves: Vec<u16> = map.order.iter().map(|v| half(*v)).collect();
+            self.order.group = Self::order(
+                &self.device,
+                &self.queue,
+                &self.layout,
+                &self.samplers[0],
+                &self.params,
+                map.size.map(|s| s as u32),
+                &halves,
+            );
+        }
+        self.order.map = map.cloned();
     }
 
     fn limit(device: &wgpu::Device, size: [u32; 2]) -> [u32; 2] {
@@ -605,6 +753,11 @@ impl Renderer {
         if frame.mix.is_empty() && self.old.take().is_some() {
             self.update_detail();
         }
+        self.update_order(frame.mask.as_ref());
+        let mask = frame.mask.as_ref();
+        let (scale, offset) = mask.map_or((0.0, 0.0), |m| (m.scale, m.offset));
+        let lit = mask.map_or([0.0; 4], |m| m.edge);
+        let line = (self.size[0].min(self.size[1]) as f32 * 0.004).max(1.5);
         let c = &frame.composite;
         let filters = [c.brighten, c.darken, c.solarize, c.invert];
         let params = Params {
@@ -617,6 +770,8 @@ impl Renderer {
             filters: filters.iter().rev().fold(0, |n, f| n << 1 | *f as u32),
             detail: self.detail,
             pad: 0,
+            mask: [scale, offset, line, 0.0],
+            edge: lit,
         };
         self.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -635,35 +790,38 @@ impl Renderer {
 
         // One layer is enough unless a preset is being replaced and at least one
         // of the two has its own shader for the pass. Settings are already mixed.
+        // With two, the old preset is drawn first. Then the mask writes how far
+        // each pixel has changed over, from the map or else from a second copy
+        // of the mesh, and the new preset is mixed in by that.
         let points = frame.mesh.iter().map(|[x, y, u, v]| [*x, *y, *u, *v, 1.0]);
         let mut mesh: Vec<MeshPoint> = points.collect();
         let count = mesh.len();
         let every = (frame.grid[0] * frame.grid[1] * 6) as u32;
-        let whole: Layer = (0..every, 0);
-        let [mut below, mut above]: [Layer; 2] = [(0..0, 0), (0..0, count as i32)];
+        let whole: Layer = 0..every;
+        let [mut below, mut above]: [Layer; 2] = [0..0, 0..0];
         // the list of all triangles only changes with the grid
         let mut list = Vec::new();
-        if self.grid != frame.grid || old.is_some() {
+        let blending = old.is_some() && !frame.layers.is_empty();
+        if self.grid != frame.grid || blending {
             list = triangles(frame.grid, |_| true);
             self.grid = frame.grid;
         }
-        if old.is_some() {
+        if blending {
             for (i, mix) in frame.mix.iter().enumerate() {
                 let [x, y, u, v, _] = mesh[i];
                 mesh.push([x, y, u, v, *mix]);
             }
-            // the old preset is opaque, but only drawn where the new one does
-            // not hide it
-            list.extend(triangles(frame.grid, |i| frame.mix[i] < 1.0));
-            below.0 = every..list.len() as u32;
-            list.extend(triangles(frame.grid, |i| frame.mix[i] > 0.0));
-            above.0 = below.0.end..list.len() as u32;
+            // each preset is only drawn where some of it shows
+            list.extend(triangles(frame.grid, |i| frame.layers[i] & 1 != 0));
+            below = every..list.len() as u32;
+            list.extend(triangles(frame.grid, |i| frame.layers[i] & 2 != 0));
+            above = below.end..list.len() as u32;
         }
         self.indices
             .write(&self.device, &self.queue, bytemuck::cast_slice(&list));
         let layers = |pass: fn(&Programs) -> &Option<custom::Pass>| {
             let new = pass(&self.programs).as_ref();
-            match old.map(|o| pass(o).as_ref()) {
+            match old.filter(|_| blending).map(|o| pass(o).as_ref()) {
                 Some(old) if old.is_some() || new.is_some() => {
                     vec![(old, below.clone()), (new, above.clone())]
                 }
@@ -700,7 +858,10 @@ impl Renderer {
             let mut pass = begin(&mut enc, next_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
             pass.set_vertex_buffer(0, self.vertices[1].buffer.slice(..));
             pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
-            for (program, range) in layers(|p| &p.warp) {
+            for (i, (program, range)) in layers(|p| &p.warp).into_iter().enumerate() {
+                if i == 1 {
+                    self.draw_mask(&mut pass, &self.mask[0], &above, count);
+                }
                 match program {
                     Some(p) => {
                         pass.set_pipeline(&p.pipelines[0]);
@@ -711,8 +872,12 @@ impl Renderer {
                         pass.set_bind_group(0, prev_group, &[]);
                     }
                 }
-                let (triangles, first) = range;
-                pass.draw_indexed(triangles, first, 0..1);
+                pass.draw_indexed(range, 0, 0..1);
+                // A shader may leave pixels out. Those still hold what the mask
+                // wrote, and the picture must not stay partly clear there.
+                if i == 1 && program.is_some() {
+                    self.draw_mask(&mut pass, &self.opaque[0], &above, 0);
+                }
             }
             // textured shapes always wrap
             pass.set_bind_group(0, &self.targets.groups[prev][1], &[]);
@@ -727,7 +892,10 @@ impl Renderer {
             let mut pass = begin(&mut enc, to, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
             pass.set_vertex_buffer(0, self.vertices[1].buffer.slice(..));
             pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
-            for (program, range) in layers(|p| &p.composite) {
+            for (i, (program, range)) in layers(|p| &p.composite).into_iter().enumerate() {
+                if i == 1 {
+                    self.draw_mask(&mut pass, &self.mask[1 - glows], &above, count);
+                }
                 match program {
                     Some(p) => {
                         pass.set_pipeline(&p.pipelines[glows]);
@@ -738,8 +906,15 @@ impl Renderer {
                         pass.set_bind_group(0, &self.targets.groups[next][1], &[]);
                     }
                 }
-                let (triangles, first) = range;
-                pass.draw_indexed(triangles, first, 0..1);
+                pass.draw_indexed(range, 0, 0..1);
+                if i == 1 && program.is_some() {
+                    self.draw_mask(&mut pass, &self.opaque[1 - glows], &above, 0);
+                }
+            }
+            if blending && lit[3] > 0.0 {
+                pass.set_pipeline(&self.edge[glows]);
+                pass.set_bind_group(0, &self.order.group, &[]);
+                pass.draw_indexed(above.clone(), 0, 0..1);
             }
         }
         if let Some(glow) = &self.glow {
@@ -747,6 +922,21 @@ impl Renderer {
         }
         self.queue.submit([enc.finish()]);
         self.previous = next;
+    }
+
+    /// Write how far the pixels of these triangles have changed over, or with
+    /// another pipeline that they are opaque. The copy of the mesh that says how
+    /// far starts at vertex `copy`.
+    fn draw_mask(
+        &self,
+        pass: &mut wgpu::RenderPass,
+        pipeline: &wgpu::RenderPipeline,
+        layer: &Layer,
+        copy: usize,
+    ) {
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &self.order.group, &[]);
+        pass.draw_indexed(layer.clone(), copy as i32, 0..1);
     }
 
     fn batch(&self, pass: &mut wgpu::RenderPass, batch: &Batch, vertices: &Growable) {
