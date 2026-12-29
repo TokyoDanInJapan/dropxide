@@ -150,20 +150,20 @@ The script builds and tests the page, then publishes it to a Vercel project call
 cargo test               # equations, audio and geometry, then pixels on a real GPU
 scripts/coverage.sh      # how much of the code those tests run
 node scripts/check-web.mjs   # the built page, in headless Chromium
-scripts/check-equations.sh presets/*.milk   # after build-web.sh
-cargo run --release -p milkdroxide-core --example shaders -- presets/*.milk
+scripts/check-equations.sh web/presets/*.milk   # after build-web.sh
+cargo run --release -p milkdroxide-core --example shaders -- web/presets/*.milk
 cargo run --release -p milkdroxide-render --example snapshot -- out 300 640x480 web/presets/*.milk
 cargo run --release -p milkdroxide-render --example review -- out 480x270 web/presets/*.milk
 cargo run --release -p milkdroxide-render --example flashes -- 640x360 web/presets/*.milk
 ```
 
-GitHub runs these checks on every push and pull request, except `shaders`, `snapshot`, `review`, `flashes` and `transitions`. It has no graphics card, so it draws the pixels in software.
+GitHub runs these checks on every pull request and on `main`, except `shaders`, `snapshot`, `review`, `flashes` and `transitions`. It has no graphics card, so it draws the pixels in software.
 
 `check-web.mjs` needs a Chromium with software WebGPU. Playwright's build works. Set `CHROME` to its path.
 
 `coverage.sh` lists the lines that no test runs, and fails if the tests cover less than 95% of lines. Add `--html` for a page to browse. The figure leaves out code that runs only in a browser, which `check-web.mjs` and `check-equations.sh` test. The first run installs `cargo-llvm-cov` in `.tools`.
 
-`check-equations.sh` plays each preset you name with its equations interpreted and compiled. It fails if the two differ in any way, and prints how long each takes.
+`check-equations.sh` plays each preset you name with its equations interpreted and compiled. It fails if the two differ in any way, and prints how long each takes. It also loads faulty presets that once crashed the page.
 
 `shaders` compiles every shader in the presets you name and checks the result.
 
@@ -173,7 +173,7 @@ GitHub runs these checks on every push and pull request, except `shaders`, `snap
 
 `transitions` draws six moments of each way that one preset can replace another, and counts the flashes during the change by WCAG's rules. Run it with no arguments to see how to use it.
 
-`snapshot` writes one PNG per preset. Put `--enhanced` first to use Enhanced mode, or `--enhanced=1` for its lines and motion without the extra resolution. Put `--glow` before that to add glow. Sound, time and random numbers are the same on every run, so you can compare pictures between versions.
+`snapshot` writes one PNG per preset. Put `--enhanced` first to use Enhanced mode, or `--enhanced=1` for its lines and motion without the extra resolution. Put `--glow` before that to add glow. Sound, time and random numbers are the same on every run, so you can compare pictures between versions. A few pixels can still vary on a busy GPU. If a picture differs, draw it again before you look for a cause.
 
 `scripts/make-thumbnails.sh` draws the pictures in the list of presets. Run it after you add or change a built-in preset. It needs a GPU and ImageMagick.
 
@@ -185,7 +185,7 @@ GitHub runs these checks on every push and pull request, except `shaders`, `snap
 | `crates/render` | WebGPU renderer |
 | `crates/web` | Browser bindings |
 | `web` | The page |
-| `.claude/skills` | How to make presets, with tools |
+| `.claude/skills` | How to make presets and check how much they flash, with tools |
 
 ## Licence
 

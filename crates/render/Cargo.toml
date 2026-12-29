@@ -5,9 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-milkdroxide-core = { path = "../core" }
+milkdroxide-core.workspace = true
 bytemuck = "1.25.2"
-wgpu = { version = "31.0.1", default-features = false, features = ["std", "wgsl", "webgpu", "vulkan", "metal", "dx12"] }
+# the web crate leaves these out
+wgpu = { workspace = true, features = ["vulkan", "metal", "dx12"] }
 
 [dev-dependencies]
 png = "0.18.1"

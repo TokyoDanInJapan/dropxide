@@ -2,6 +2,7 @@ name: Test
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -9,8 +10,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  # on main, a newer commit waits rather than stopping one that is being published
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -34,6 +36,7 @@ jobs:
             .tools
             target
           key: native-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', 'scripts/coverage.sh') }}
+          restore-keys: native-${{ env.RUSTUP_TOOLCHAIN }}-
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The runner has no graphics card. Mesa draws in software instead.
@@ -56,6 +59,7 @@ jobs:
             .tools
             target
           key: web-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', 'scripts/build-web.sh') }}
+          restore-keys: web-${{ env.RUSTUP_TOOLCHAIN }}-
       - run: cargo clippy -p milkdroxide-web --target wasm32-unknown-unknown --locked -- -D warnings
       - run: scripts/build-web.sh
       - run: scripts/check-equations.sh "$PWD"/web/presets/*.milk
