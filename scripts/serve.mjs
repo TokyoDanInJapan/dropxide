@@ -7,7 +7,7 @@ const root = join(import.meta.dirname, "../web");
 // the same headers as the published page
 const { headers } = JSON.parse(await readFile(join(root, "vercel.json")));
 const extra = Object.fromEntries(headers.flatMap((h) => h.headers.map(({ key, value }) => [key, value])));
-const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm" };
+const types = { ".html": "text/html", ".css": "text/css", ".webp": "image/webp", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm" };
 
 export function serve(port = 0) {
   const server = createServer(async (req, res) => {

@@ -47,7 +47,7 @@ Start each preset with a short comment that says how it works.
 3. **Look at every sheet** and correct obvious faults before you ask anyone else.
 4. **Get two independent reviews** if other models are available. Ask one to edit a copy and redraw it. Ask the other for written comments only. Give both the rules below, the sheets and the faults you already know. Test each claim before you act on it, because reviewers make mistakes.
 5. **Check the result yourself**, at the sizes and limits below.
-6. **Add the presets.** Pack them into `web/presets`, which also updates `index.json`. Add a row for each to the table in `README.md`, and correct the number of presets above it.
+6. **Add the presets.** Pack them into `web/presets`, which also updates `index.json`. Add a row for each to the table in `README.md`, and correct the number of presets above it. Run `scripts/make-thumbnails.sh` with the new files, to draw their pictures for the page's list.
 7. **Run the project's checks:** `scripts/build-web.sh`, then `scripts/check-equations.sh web/presets/*.milk` and `node scripts/check-web.mjs`. `README.md` explains what they need.
 
 ## Rules

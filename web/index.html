@@ -2,47 +2,174 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MilkDroxide</title>
 <link rel="icon" href="data:,">
-<style>
-  html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px system-ui, sans-serif; }
-  canvas { display: block; width: 100vw; height: 100vh; }
-  #bar { position: fixed; inset: auto 0 0 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
-         padding: 10px 14px; background: #000a; transition: opacity .3s; }
-  body.idle #bar:not(:focus-within) { opacity: 0; }
-  #status { flex: 1; min-width: 12em; white-space: pre-line; }
-  #start, #unsupported { position: fixed; inset: 0; display: grid; place-content: center; gap: 16px; padding: 24px;
-           background: #000d; text-align: center; }
-  #start p, #unsupported p { max-width: 34em; line-height: 1.5; margin: 0; }
-  #unsupported h1 { font-size: 1.6em; margin: 0; }
-  [hidden] { display: none !important; }
-  button, select { font: inherit; padding: 6px 12px; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg hidden>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></symbol>
+  <symbol id="i-previous" viewBox="0 0 24 24"><path d="M5 5h2.5v14H5zM19 5v14L8.500 12z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M16.500 5H19v14h-2.500zM5 5v14l10.500-7z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.400 5 5 6.400 10.600 12 5 17.600 6.400 19 12 13.400 17.600 19 19 17.600 13.400 12 19 6.400 17.600 5 12 10.600z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.500 2.600 5.500 6 .8-4.400 4.200 1.100 6L12 17.100 6.700 20l1.100-6L3.400 9.800l6-.8z"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></symbol>
+</svg>
 <canvas id="canvas"></canvas>
-<div id="bar">
-  <label>Preset <select id="presets"></select></label>
-  <label><input id="auto" type="checkbox" checked> Change automatically</label>
-  <label><input id="enhanced" type="checkbox"> Enhanced</label>
-  <label><input id="glow" type="checkbox"> Glow</label>
-  <label>Open files <input id="files" type="file" multiple accept=".milk,audio/*,image/*"></label>
-  <button id="share" hidden>Listen to a tab or computer</button>
-  <button id="input" hidden>Listen to a microphone or input</button>
-  <label id="choose" hidden>Input <select id="inputs"></select></label>
-  <button id="stop" hidden>Stop listening</button>
-  <span id="status" role="status"></span>
+
+<div id="ui" hidden>
+  <section id="music-panel" class="panel" aria-label="Music" tabindex="-1" hidden>
+    <header><h2>Music</h2><button class="icon close" aria-label="Close" title="Close (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+    <div class="body">
+      <div class="row">
+        <button id="add-files" class="main">Add files</button>
+        <button id="add-folder">Add a folder</button>
+      </div>
+      <p id="empty-list" class="hint"><span class="drop-hint">You can also drop music or a whole folder anywhere on the page.</span> Your files stay on this device.</p>
+      <div id="list-tools" class="row" hidden>
+        <span id="count"></span>
+        <label><input id="shuffle" type="checkbox"> Shuffle</label>
+        <button id="clear" class="quiet">Clear the list</button>
+      </div>
+      <ul id="tracks"></ul>
+      <h3>Listen to other sound</h3>
+      <div class="column">
+        <button id="share">Listen to a tab or computer</button>
+        <button id="input">Listen to a microphone or input</button>
+        <label id="choose" hidden>Input <select id="inputs"></select></label>
+      </div>
+      <p class="hint">The page follows the sound as it arrives. It does not record it or send it anywhere.</p>
+    </div>
+  </section>
+
+  <section id="presets-panel" class="panel" aria-label="Presets" tabindex="-1" hidden>
+    <header><h2>Presets</h2><button class="icon close" aria-label="Close" title="Close (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+    <div class="tools">
+      <button id="get-presets" aria-expanded="false" aria-controls="get">Add presets</button>
+    </div>
+    <div id="get" class="body" hidden>
+      <label class="setting"><input class="limit-added" type="checkbox"> <span><strong>Limit to 60 frames per second (recommended)</strong> Many older presets run too fast without this on screens faster than 60 Hz.</span></label>
+      <h3>From this device</h3>
+      <button id="add-presets">Choose preset files</button>
+      <h3>From GitHub</h3>
+      <form id="address-form" class="row">
+        <input id="address" type="text" inputmode="url" placeholder="Address on github.com" aria-label="Address of a repository, folder or preset on GitHub" autocomplete="off" required>
+        <button>Load</button>
+      </form>
+      <p class="hint">Give the address of a repository, a folder or one <code>.milk</code> file.<span class="drop-hint"> You can also drag a link onto the page.</span></p>
+      <ul id="packs"></ul>
+      <p class="warning">Other people made these presets, and nobody has checked how much they flash. Some may flash far more than the built-in ones.</p>
+      <p class="hint">Your browser fetches packs from GitHub, now and each time you open this page, until you remove them.</p>
+    </div>
+    <div id="choose-preset">
+    <div class="tools">
+      <select id="pack" aria-label="Pack" hidden></select>
+      <input id="search" type="search" placeholder="Search presets" aria-label="Search presets" autocomplete="off">
+      <div class="row">
+        <label><input id="only-favourites" type="checkbox"> Favourites only</label>
+      </div>
+      <div class="row">
+        <label><input id="auto" type="checkbox"> Change automatically</label>
+        <select id="every" aria-label="Time between changes">
+          <option value="">about every 20 seconds</option>
+          <option value="30">every 30 seconds</option>
+          <option value="60">every minute</option>
+          <option value="300">every 5 minutes</option>
+        </select>
+      </div>
+    </div>
+    <div class="body">
+      <p id="no-presets" class="hint" hidden></p>
+      <ul id="presets"></ul>
+      <div id="more" hidden></div>
+    </div>
+    </div>
+  </section>
+
+  <section id="settings-panel" class="panel" aria-label="Settings" tabindex="-1" hidden>
+    <header><h2>Settings</h2><button class="icon close" aria-label="Close" title="Close (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+    <div class="body">
+      <label class="setting"><input id="enhanced" type="checkbox"> <span><strong>Enhanced</strong> Sharper pictures, softer lines and smoother motion than the original MilkDrop. Turn this off for the original look, or if the picture is slow.</span></label>
+      <label class="setting"><input id="glow" type="checkbox"> <span><strong>Glow</strong> Bright parts of the picture spread soft light.</span></label>
+      <h3>Frame rate</h3>
+      <label>Limit
+        <select id="limit">
+          <option value="">none, as fast as the screen</option>
+          <option value="120">120 frames per second</option>
+          <option value="60">60 frames per second</option>
+          <option value="30">30 frames per second</option>
+        </select>
+      </label>
+      <p class="hint">A lower limit saves power and keeps the computer cooler.</p>
+      <label class="setting"><input class="limit-added" type="checkbox"> <span><strong>Limit presets that you add to 60</strong> Many older presets run too fast without this on screens faster than 60 Hz.</span></label>
+      <h3>Keyboard</h3>
+      <dl>
+        <dt><kbd>Space</kbd></dt><dd>Play or pause the music</dd>
+        <dt><kbd>N</kbd> <kbd>P</kbd></dt><dd>Next or previous preset</dd>
+        <dt><kbd>A</kbd></dt><dd>Change presets automatically, or stay on this one</dd>
+        <dt><kbd>M</kbd> <kbd>L</kbd> <kbd>S</kbd></dt><dd>Music, list of presets, or settings</dd>
+        <dt><kbd>F</kbd></dt><dd>Full screen</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Close a panel</dd>
+      </dl>
+    </div>
+  </section>
+
+  <div id="foot">
+  <div id="status" role="status"></div>
+  <div id="bar">
+    <div id="sound">
+      <div id="no-music"><button id="add-music" class="main">Add music</button></div>
+      <div id="track" hidden>
+        <button id="previous-track" class="icon" aria-label="Previous track" title="Previous track"><svg aria-hidden="true"><use href="#i-previous"/></svg></button>
+        <button id="play" class="icon" aria-label="Play"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
+        <button id="next-track" class="icon" aria-label="Next track" title="Next track"><svg aria-hidden="true"><use href="#i-next"/></svg></button>
+        <div class="progress">
+          <div class="names"><span id="track-name"></span><span id="time"></span></div>
+          <input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Position in the track">
+        </div>
+        <input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume" title="Volume">
+      </div>
+      <div id="live" hidden><span id="live-name"></span><button id="stop">Stop listening</button></div>
+    </div>
+    <div id="preset">
+      <button id="previous-preset" class="icon" aria-label="Previous preset" title="Previous preset (P)" disabled><svg aria-hidden="true"><use href="#i-previous"/></svg></button>
+      <span id="preset-name"></span>
+      <button id="next-preset" class="icon" aria-label="Next preset" title="Next preset (N)"><svg aria-hidden="true"><use href="#i-next"/></svg></button>
+    </div>
+    <nav aria-label="Panels">
+      <button id="music" aria-expanded="false" aria-controls="music-panel" title="Music (M)">Music</button>
+      <button id="show-presets" aria-expanded="false" aria-controls="presets-panel" title="Presets (L)">Presets</button>
+      <button id="settings" aria-expanded="false" aria-controls="settings-panel" title="Settings (S)">Settings</button>
+      <button id="full-screen" class="icon" aria-label="Full screen" title="Full screen (F)"><svg aria-hidden="true"><use href="#i-full"/></svg></button>
+    </nav>
+  </div>
+  </div>
 </div>
+
 <div id="start">
-  <p><strong>Photosensitivity warning.</strong> The visuals flash and change contrast rapidly.
+  <h1>MilkDroxide</h1>
+  <p>Moving pictures that follow your music.</p>
+  <p class="warning"><strong>Photosensitivity warning.</strong> The visuals flash and change contrast rapidly.
   They can cause seizures in people with photosensitive epilepsy.</p>
-  <p><button id="go">Start</button></p>
+  <div class="column">
+    <button id="go-music" class="main">Choose music</button>
+    <button id="start-share">Listen to a tab or computer</button>
+    <button id="start-input">Listen to a microphone or input</button>
+    <button id="go" class="quiet">Start without music</button>
+  </div>
+  <p class="hint"><span class="drop-hint">You can also drop music here.</span> Your files stay on this device.</p>
 </div>
 <div id="unsupported" role="alert" hidden>
   <h1>MilkDroxide cannot run here</h1>
   <p id="reason"></p>
 </div>
+<div id="drop" aria-hidden="true"><p>Drop music, folders, presets, images or GitHub links</p></div>
+
+<input id="music-files" type="file" multiple accept="audio/*,video/*,.flac,.opus,.m4a" hidden>
+<input id="music-folder" type="file" webkitdirectory hidden>
+<input id="preset-files" type="file" multiple accept=".milk,image/*" hidden>
 <script type="module" src="main.js"></script>
 </body>
 </html>
