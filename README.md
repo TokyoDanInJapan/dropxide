@@ -35,7 +35,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Firefly Physics | 512 dots that keep their position and speed in `megabuf`, some of which burst into sparks, with motion vectors |
 | Folded Glass | A kaleidoscope whose mirrors change with the mid notes |
 | Fractal Weather | A Julia set with feedback |
-| Hall of Lanterns | Repeated shapes that contain the whole picture, each growing with its own range of notes |
+| Hall of Lanterns | Six lanterns that contain the whole picture, and flip, turn and grow separately with their own notes |
 | Ink Garden | Ink that soaks up light on white paper, carried by 2D noise |
 | Iron Garden | Repeated shapes, lit as liquid metal, on twelve stems that grow with their own notes |
 | Knot Theory | Custom waves drawn as knots in 3D, which change shape every eight beats |
