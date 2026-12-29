@@ -31,6 +31,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Borealis | 2D noise, `hue_shader` and a composite shader that adds a reflection |
 | Cloud Tunnel | 3D noise and a loop in the warp shader |
 | Echo Crater | Rings of 64 points that carry the spectrum outwards, kept in `gmegabuf` |
+| Ferrofluid | A composite shader that traces magnetic liquid in 3D, drawn up into spikes by 12 bands of the spectrum |
 | Firefly Physics | 512 dots that keep their position and speed in `megabuf`, with motion vectors |
 | Folded Glass | A kaleidoscope whose mirrors change with the mid notes |
 | Fractal Weather | A Julia set with feedback |
@@ -46,7 +47,6 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Rose Window | Stained glass whose rings follow different notes, with shafts of light |
 | Silk Attractor | 2,048 dots that follow an equation, lit as cloth |
 | Slow Star | 3D noise wrapped round a star, with a corona made by feedback |
-| Spectrum Reef | Custom waves that follow the sound's spectrum |
 | Tide Pool | Patterns that grow from blurred copies of the picture |
 
 To make more, use the `make-presets` skill in `.claude/skills` with Claude Code. Its instructions and tools also work by hand.
