@@ -662,8 +662,15 @@ pub struct Shape {
     pub thick: bool,
 }
 
+/// Shapes stop here, just before the 256 MB that WebGPU allows in one buffer. No
+/// preset can reach this alone, but two hostile ones could while they change over.
+const MOST_VERTICES: usize = 7_000_000;
+
 impl Shape {
     pub fn draw(&self, out: &mut Batch, aspect: Aspect, size: [f64; 2]) {
+        if out.vertices.len() > MOST_VERTICES {
+            return;
+        }
         let sides = self.sides.trunc().max(3.0).min(100.0) as usize;
         let (cx, cy) = (self.x * 2.0 - 1.0, 1.0 - self.y * 2.0);
         let turn = |j: usize, by: f64| (j as f64 / sides as f64 * TAU + by + FRAC_PI_4).sin_cos();

@@ -21,7 +21,7 @@ const F64: u8 = 0x7c;
 const VOID: u8 = 0x40;
 
 /// Function signatures, in the order the module declares them.
-const TYPES: [(&[u8], u8); 7] = [
+const TYPES: [(&[u8], u8); 8] = [
     (&[F64], F64),
     (&[F64, F64], F64),
     (&[I32, F64], F64),
@@ -29,8 +29,9 @@ const TYPES: [(&[u8], u8); 7] = [
     (&[I32, F64, F64, F64], F64),
     (&[I32, F64], I32),
     (&[I32, I32, I32], F64),
+    (&[I32, F64, F64, F64, I32], F64),
 ];
-/// The last of [`TYPES`]: variables, private memory and globals.
+/// Type [`ENTRY`] of [`TYPES`]: variables, private memory and globals.
 type Entry = unsafe extern "C" fn(*mut f64, *mut Memory, *mut Globals) -> f64;
 const ENTRY: u8 = 6;
 const VARS: u32 = 0;
@@ -111,12 +112,16 @@ extern "C" fn mem_put(m: &mut Memory, a: f64, v: f64) -> f64 {
     m.set(a, v);
     v
 }
-extern "C" fn mem_set(m: &mut Memory, d: f64, v: f64, n: f64) -> f64 {
-    m.memset(d, v, n);
+extern "C" fn mem_set(m: &mut Memory, d: f64, v: f64, n: f64, g: &mut Globals) -> f64 {
+    if g.bulk(d, n) {
+        m.memset(d, v, n);
+    }
     d
 }
-extern "C" fn mem_copy(m: &mut Memory, d: f64, s: f64, n: f64) -> f64 {
-    m.memcpy(d, s, n);
+extern "C" fn mem_copy(m: &mut Memory, d: f64, s: f64, n: f64, g: &mut Globals) -> f64 {
+    if g.bulk(d, n) {
+        m.memcpy(d, s, n);
+    }
     d
 }
 extern "C" fn mem_free(m: &mut Memory, _: f64) -> f64 {
@@ -413,11 +418,12 @@ impl Writer<'_> {
             Expr::Memset(a) | Expr::Memcpy(a) => {
                 self.op1(op::GET, MEM);
                 a.iter().for_each(|x| self.value(x));
+                self.op1(op::GET, GLOBALS);
                 let f = match e {
                     Expr::Memset(_) => mem_set as *const () as usize,
                     _ => mem_copy as *const () as usize,
                 };
-                self.call(Helper(f, 4));
+                self.call(Helper(f, 7));
             }
             Expr::Free(a) => {
                 self.op1(op::GET, MEM);
@@ -603,8 +609,8 @@ impl Machine {
     pub fn run(&self, vars: &mut [f64], mem: &mut Memory, g: &mut Globals) -> f64 {
         // SAFETY: `add` put a function of this type at this place in the table,
         // and nothing replaces it until `self` is dropped. It reads and writes
-        // only the slots that its `Context` handed out, all of which are in
-        // `vars`, and passes the other two pointers to the helpers above.
+        // only the slots that its `Context` handed out. `Context::run` checks
+        // that `vars` has that many. It passes the other two pointers to the helpers above.
         unsafe {
             let f = transmute::<usize, Entry>(self.0 as usize);
             f(vars.as_mut_ptr(), mem, g)

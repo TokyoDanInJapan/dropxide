@@ -317,6 +317,11 @@ impl Emitter {
         Val { s: name, ty: v.ty }
     }
 
+    /// The same for WGSL whose type is known.
+    fn named(&mut self, s: String, ty: &Ty) -> String {
+        self.atom(Val { s, ty: ty.clone() }).s
+    }
+
     fn statements(&mut self, body: &[Stmt]) -> Result<()> {
         for s in body {
             self.statement(s)?;
@@ -507,6 +512,8 @@ impl Emitter {
             }
             (Ty::Vec(_, 1), Ty::Mat(r, c)) => {
                 let s = self.convert(v, &FLOAT)?;
+                // without a name, casts back and forth would double it each time
+                let s = self.named(s, &FLOAT);
                 let row = format!("vec{c}f({s})");
                 Ok(format!(
                     "{}({})",
@@ -538,7 +545,7 @@ impl Emitter {
             }
             (Ty::Vec(_, 4), Ty::Mat(2, 2)) => {
                 let s = self.convert(v, &vec(4))?;
-                let a = self.atom(Val { s, ty: vec(4) }).s;
+                let a = self.named(s, &vec(4));
                 Ok(format!("mat2x2f({a}.xy, {a}.zw)"))
             }
             _ => fail,

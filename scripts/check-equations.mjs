@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { createRequire } from "node:module";
 
-const { play, snippets } = createRequire(import.meta.url)("../target/equations/equations.js");
+const { hostile, play, snippets } = createRequire(import.meta.url)("../target/equations/equations.js");
 const args = process.argv.slice(2);
 const frames = args[0]?.startsWith("--frames=") ? +args.shift().split("=")[1] : 60;
 const total = [0, 0];
@@ -12,6 +12,7 @@ if (wrong) {
   console.log(`FAILED: ${wrong}`);
   process.exit(1);
 }
+hostile();
 let failed = 0;
 for (const path of args) {
   const name = basename(path);

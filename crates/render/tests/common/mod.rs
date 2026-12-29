@@ -1,4 +1,4 @@
-//! Renders presets off screen, for tests and the `snapshot` example.
+//! Renders presets off screen, for tests and the example tools.
 
 use milkdroxide_core::audio::{test_signal, Analyser, WAVE_SAMPLES};
 use milkdroxide_core::blend::Kind;

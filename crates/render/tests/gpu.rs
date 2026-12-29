@@ -209,20 +209,47 @@ fn a_shader_that_will_not_compile_leaves_the_rest_of_the_preset_working() {
     assert_eq!(pixel(&o.run(1), 80, 60), [255; 3]);
 }
 
+/// A shader that our compiler accepts can still fail in the browser's.
+#[test]
+fn a_shader_that_the_gpu_refuses_is_named_and_left_out() {
+    let mut o = Offscreen::new(gpu(), &grey(0.6, true), SIZE, true);
+    let good = o.engine.shaders.clone();
+    let mut bad = good.clone();
+    bad.composite.as_mut().unwrap().wgsl += "nonsense";
+    let (programs, warnings) = pollster::block_on(o.renderer.prepare(&bad));
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].starts_with("composite shader: "));
+    o.renderer.set_programs(programs);
+    assert_eq!(pixel(&o.run(1), 80, 60), [0; 3]);
+    let (programs, warnings) = pollster::block_on(o.renderer.prepare(&good));
+    assert_eq!(warnings, Vec::<String>::new());
+    o.renderer.set_programs(programs);
+    assert_eq!(pixel(&o.run(1), 80, 60), [153; 3]);
+}
+
+/// The warp reads the blurred pictures before they are drawn again.
+#[test]
+fn a_change_of_window_size_keeps_the_blurred_pictures() {
+    let code = "shader_body {\nret = frame < 4 ? 0.6 : GetBlur1(uv);\n}";
+    let edges = "b1ed=0\n";
+    let text = format!("{}{BLANK}{edges}", shader("warp", code));
+    let mut o = Offscreen::new(gpu(), &text, SIZE, true);
+    let before = pixel(&o.run(8), 80, 60);
+    assert!(near(before, [153; 3]), "{before:?}");
+    o.renderer.resize(SIZE[0], SIZE[1] * 2);
+    let after = pixel(&o.run(1), 80, 120);
+    assert!(near(after, [153; 3]), "{after:?}");
+}
+
 /// Halfway through a change, each pixel should lie between the two presets.
 /// All four mixes of presets with and without shaders take different paths.
 #[test]
 fn presets_blend_with_or_without_their_own_shaders() {
-    let border = |v: f64| format!("{BLANK}ob_size=1\nob_r={v}\nob_g={v}\nob_b={v}\nob_a=1\n");
-    let look = |v: f64, own: bool| match own {
-        true => shader("comp", &format!("shader_body {{\nret = {v};\n}}")) + BLANK,
-        false => border(v),
-    };
     for (from, to) in [(false, false), (false, true), (true, false), (true, true)] {
-        let mut o = Offscreen::new(gpu(), &look(0.2, from), SIZE, true);
+        let mut o = Offscreen::new(gpu(), &grey(0.2, from), SIZE, true);
         let start = o.run(2);
         assert!(near(pixel(&start, 80, 60), [51; 3]));
-        o.blend(&look(0.8, to), 1.0);
+        o.blend(&grey(0.8, to), 1.0);
         let middle = o.run(30);
         assert!(!o.engine.frame.mix.is_empty());
         // where a preset has no picture of its own, the other's shows until

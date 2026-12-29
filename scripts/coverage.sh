@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=0.9.4
-if ! .tools/bin/cargo-llvm-cov llvm-cov --version 2>/dev/null | grep -qF "$version"; then
+if ! .tools/bin/cargo-llvm-cov llvm-cov --version 2>/dev/null | grep -qwF -- "$version"; then
   cargo install cargo-llvm-cov --version "$version" --root .tools --locked
 fi
 rustup component add llvm-tools 2>/dev/null

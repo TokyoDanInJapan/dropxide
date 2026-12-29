@@ -2,6 +2,7 @@
 # Check that compiled equations give the same results as interpreted ones, and
 # time both. Usage: scripts/check-equations.sh [--frames=60] <preset.milk>...
 set -euo pipefail
+[[ $# -gt 0 && ${*: -1} != --* ]] || { sed -n '3s/^# time both. //p' "$0" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 (

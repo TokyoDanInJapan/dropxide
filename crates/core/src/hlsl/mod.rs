@@ -242,6 +242,37 @@ mod tests {
         assert!(error(&format!("{bomb}shader_body {{ ret = a39; }}")).contains("too much"));
     }
 
+    /// These crashed or froze the page. Browsers have less room for recursion
+    /// than tests do, so `scripts/check-equations.sh` tries such text there too.
+    #[test]
+    fn text_that_grows_or_runs_deep_is_refused() {
+        let long = [
+            "1+".repeat(5_000) + "1",
+            "uv.x".to_owned() + &".x".repeat(5_000),
+            "(1".to_owned() + &",1".repeat(5_000) + ")",
+        ];
+        for code in long {
+            let e = error(&format!("shader_body {{ ret = {code}; }}"));
+            assert!(e.contains("too long"), "{e}");
+        }
+        // but a long table is not a deep one
+        let row = "float2(1+2+3+4+5, 1+2+3+4+5)".to_owned();
+        let table = vec![row; 1000].join(", ");
+        body(&format!("float2 t[1000] = {{{table}}}; ret.xy = t[7];"));
+        let e = error(&format!("shader_body {{ float a{}; }}", "[1]".repeat(40)));
+        assert!(e.contains("fewer dimensions"), "{e}");
+        // the limit on macros holds for the whole shader, not for each part
+        let wide = format!("#define A {}\n", "1 ".repeat(30_000));
+        let uses = "A\n#\n".repeat(10);
+        let e = error(&format!("{wide}shader_body {{ ret = {uses}; }}"));
+        assert!(e.contains("too much"), "{e}");
+        // each pair of casts once made the text four times as long
+        let casts = "(float)(float4x4)".repeat(12);
+        assert!(body(&format!("ret = {casts}(uv.x + 1);")).len() < 20_000);
+        // and comments were once searched for again and again
+        body(&("//\n".repeat(40_000) + "ret = 1;"));
+    }
+
     #[test]
     fn conditions_in_the_preprocessor_follow_c() {
         for (condition, want) in [

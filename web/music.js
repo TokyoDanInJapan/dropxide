@@ -4,7 +4,7 @@ import { $, icon, save, settings, status, withoutExtension } from "./page.js";
 const left = new Float32Array(1024);
 const right = new Float32Array(1024);
 const none = new Float32Array(0); // makes the player use its test signal
-const tracks = []; // { name, file, bad }
+const tracks = []; // { name, file, bad, row }
 let current; // the track that is playing or paused
 let audio; // { context, element, volume, stereo, analysers }
 let live; // { stream, source, name } while listening to sound from outside the page
@@ -61,6 +61,14 @@ function updateTime() {
   $("seek").setAttribute("aria-valuetext", `${clock(currentTime)} of ${clock(duration)}`);
 }
 
+let marked; // the track that the list shows as current
+
+function setBad(track, bad) {
+  track.bad = bad;
+  track.row.classList.toggle("bad", bad);
+  track.row.firstChild.title = bad ? "This browser cannot play this file" : track.name;
+}
+
 // Makes the bar and the list agree with what is playing.
 function update() {
   const playing = isPlaying();
@@ -76,13 +84,12 @@ function update() {
   $("empty-list").hidden = tracks.length > 0;
   $("list-tools").hidden = !tracks.length;
   $("count").textContent = `${tracks.length} ${tracks.length === 1 ? "track" : "tracks"}`;
-  [...$("tracks").children].forEach((row, i) => {
-    row.classList.toggle("bad", Boolean(tracks[i].bad));
-    const button = row.firstChild;
-    if (!live && tracks[i] === current) button.setAttribute("aria-current", "true");
-    else button.removeAttribute("aria-current");
-    button.title = tracks[i].bad ? "This browser cannot play this file" : tracks[i].name;
-  });
+  const now = live ? undefined : current;
+  if (now !== marked) {
+    marked?.row.firstChild.removeAttribute("aria-current");
+    now?.row.firstChild.setAttribute("aria-current", "true");
+    marked = now;
+  }
   if (navigator.mediaSession) {
     navigator.mediaSession.metadata = current && !live ? new MediaMetadata({ title: current.name }) : null;
     navigator.mediaSession.playbackState = playing ? "playing" : current ? "paused" : "none";
@@ -90,12 +97,12 @@ function update() {
 }
 
 function addRow(track) {
-  const row = document.createElement("li");
+  const row = track.row = document.createElement("li");
   const choose = document.createElement("button");
   choose.className = "name";
-  choose.textContent = track.name;
+  choose.textContent = choose.title = track.name;
   choose.addEventListener("click", () => {
-    track.bad = false;
+    setBad(track, false);
     play(track);
   });
   const remove = document.createElement("button");
@@ -112,7 +119,7 @@ function removeTrack(track) {
   const at = tracks.indexOf(track);
   const playing = isPlaying();
   tracks.splice(at, 1);
-  $("tracks").children[at].remove();
+  track.row.remove();
   if (track === current) {
     const next = tracks[at] ?? tracks[0];
     if (playing && next) play(next);
@@ -148,7 +155,7 @@ async function play(track) {
     if (e.name === "NotAllowedError") {
       status("Press play to start the music.");
     } else {
-      track.bad = true;
+      setBad(track, true);
       status(`This browser cannot play ${track.file.name}.`);
       if (tracks.some((t) => !t.bad)) skip(1);
       else unload();

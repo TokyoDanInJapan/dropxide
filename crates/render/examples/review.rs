@@ -14,6 +14,8 @@
 
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/tool.rs"]
+mod tool;
 
 use std::{error::Error, fs, path::Path, time::Instant};
 
@@ -45,15 +47,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let [out, size, presets @ ..] = &args[..] else {
         return Err("usage: review <out-dir> <width>x<height> <preset>...".into());
     };
-    let (w, h) = size.split_once('x').ok_or("size must look like 480x270")?;
-    let (w, h): (u32, u32) = (w.parse()?, h.parse()?);
+    let size = tool::parse_size(size)?;
     fs::create_dir_all(out)?;
     let gpu = common::gpu();
     println!("   ms  mean  step flash moves sound  preset");
     for path in presets {
         let name = Path::new(path).file_stem().ok_or("not a file")?.display();
-        let text = String::from_utf8_lossy(&fs::read(path)?).into_owned();
-        let mut o = common::Offscreen::new(gpu.clone(), &text, [w, h], false);
+        let text = tool::read_preset(path)?;
+        let mut o = common::Offscreen::new(gpu.clone(), &text, size, false);
         let start = Instant::now();
         let mut pictures = vec![o.run(FRAMES[0])];
         pictures.push(o.run(FRAMES[1] - FRAMES[0]));
@@ -74,7 +75,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             last = now;
         }
         pictures.push(o.run(FRAMES[2] - FRAMES[1] - MEASURED));
-        let mut silent = common::Offscreen::new(gpu.clone(), &text, [w, h], true);
+        let mut silent = common::Offscreen::new(gpu.clone(), &text, size, true);
         pictures.push(silent.run(FRAMES[1]));
         let sound = difference(&loud, &brightness(&pictures[3]));
         println!(
@@ -86,18 +87,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("  WARNING: {warning}");
         }
 
-        let row = w as usize * 4;
-        let mut sheet = Vec::with_capacity(pictures.len() * row * h as usize);
-        for y in 0..h as usize {
-            for picture in &pictures {
-                sheet.extend_from_slice(&picture[y * row..][..row]);
-            }
-        }
+        let (mut sheet, size) = tool::sheet(&pictures, size, pictures.len());
         sheet.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
-        let file = fs::File::create(Path::new(out).join(format!("{name}.png")))?;
-        let mut png = png::Encoder::new(file, w * pictures.len() as u32, h);
-        png.set_color(png::ColorType::Rgba);
-        png.write_header()?.write_image_data(&sheet)?;
+        tool::write_png(out, name, size, &sheet)?;
     }
     Ok(())
 }

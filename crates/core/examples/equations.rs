@@ -7,6 +7,7 @@ mod check {
     use milkdroxide_core::audio::{test_signal, Analyser};
     use milkdroxide_core::eel::{machine::compile, Context, Globals};
     use milkdroxide_core::engine::{Engine, Frame, DEFAULT_GRID};
+    use milkdroxide_core::hlsl::Stage;
     use wasm_bindgen::prelude::*;
 
     #[wasm_bindgen]
@@ -56,6 +57,8 @@ mod check {
         exec3(a = x, b = y, a - b); a = 5; a += (a = x; 2); reg05 += (reg05 = y)
         megabuf(a = 3) += (a = 4; megabuf(3) = x); if(x, a = 1, b = 2); a - b
         0 && (a = 9); 1 || (b = 9); x && (a = 3); y || (b = 4); a / b
+        memset(0, x, 100); loop(30, memset(0, y, 9000)); megabuf(1)
+        loop(30, memcpy(0, x, 9000)); megabuf(1)
         loop(1000000, loop(1000000, n += 1)); n; while(1)";
 
     /// Compare every snippet for awkward inputs. Returns the first that differs.
@@ -106,6 +109,37 @@ mod check {
             }
         }
         Ok(None)
+    }
+
+    /// Load presets that once crashed the page. A crash here ends the program.
+    #[wasm_bindgen]
+    pub fn hostile() {
+        // just under the limits and far over them
+        for n in [1_900, 60_000] {
+            for code in [
+                "1+".repeat(n) + "1",
+                "uv.x".to_owned() + &".x".repeat(n),
+                "1".to_owned() + &",1".repeat(n),
+                "(float)(float4x4)".repeat(n.min(5_000)) + "uv.x",
+            ] {
+                for code in [format!("ret = {code};"), format!("{code};")] {
+                    let text = format!("shader_body {{ {code} }}");
+                    let _ = milkdroxide_core::hlsl::compile(Stage::Composite, &text);
+                }
+            }
+        }
+        let dimensions = format!("shader_body {{ float a{}; }}", "[1]".repeat(40_000));
+        let macros = format!(
+            "#define A {}\n{}shader_body {{ }}",
+            "1 ".repeat(60_000),
+            "A\n#\n".repeat(900)
+        );
+        for text in [dimensions, macros] {
+            assert!(milkdroxide_core::hlsl::compile(Stage::Composite, &text).is_err());
+        }
+        let mut c = Context::default();
+        let p = c.compile("loop(1000000, memset(0, 1, 8388608))").unwrap();
+        c.run(&p, &mut Globals::new(1));
     }
 
     /// Returns the milliseconds per frame interpreted and compiled, how long
