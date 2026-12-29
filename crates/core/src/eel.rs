@@ -57,6 +57,10 @@ impl Memory {
     }
     fn put(&mut self, a: usize, v: f64) {
         let bi = a / BLOCK;
+        // zero is already what an unallocated block reads as
+        if v.to_bits() == 0 && !matches!(self.blocks.get(bi), Some(Some(_))) {
+            return;
+        }
         if self.blocks.len() <= bi {
             self.blocks.resize_with(bi + 1, || None);
         }
@@ -70,10 +74,7 @@ impl Memory {
         let end = (dest.floor() + len.floor()).min(MEM_SIZE);
         if end > start {
             for a in start as usize..end as usize {
-                // zero is already what an unallocated block reads as
-                if v != 0.0 || matches!(self.blocks.get(a / BLOCK), Some(Some(_))) {
-                    self.put(a, v);
-                }
+                self.put(a, v);
             }
         }
     }
@@ -146,6 +147,18 @@ impl Globals {
         let n = if n > 0.0 { n as i64 } else { 0 }.min(self.loop_budget.max(0));
         self.loop_budget -= n;
         n
+    }
+    /// Whether `memset` or `memcpy` may write `n` numbers from `dest`. The ones
+    /// inside the memory use up some of the loop allowance, because a loop can
+    /// ask for them again and again.
+    fn bulk(&mut self, dest: f64, n: f64) -> bool {
+        let end = (dest + n).min(MEM_SIZE);
+        let cost = ((end - dest.max(0.0)).max(0.0) / 32.0) as i64;
+        let enough = cost <= self.loop_budget;
+        if enough {
+            self.loop_budget -= cost;
+        }
+        enough
     }
     /// Whether a `while` loop goes on after its body gives `v`.
     fn go_on(&mut self, v: f64) -> bool {
@@ -298,6 +311,8 @@ enum Expr {
 /// A compiled code block, bound to the [`Context`] that compiled it.
 pub struct Program {
     tree: Expr,
+    /// How many variables its [`Context`] had, which is more than it can use.
+    slots: usize,
     #[cfg(target_arch = "wasm32")]
     machine: Option<machine::Machine>,
 }
@@ -346,6 +361,7 @@ impl Context {
         p.expect(Tok::Eof)?;
         Ok(Program {
             tree: e.e,
+            slots: self.vars.len(),
             #[cfg(target_arch = "wasm32")]
             machine: None,
         })
@@ -370,6 +386,8 @@ impl Context {
     }
 
     pub fn run(&mut self, p: &Program, g: &mut Globals) -> f64 {
+        // compiled programs do not check this themselves
+        assert!(p.slots <= self.vars.len(), "a program of another context");
         #[cfg(target_arch = "wasm32")]
         if let Some(m) = &p.machine {
             return m.run(&mut self.vars, &mut self.mem, g);
@@ -443,12 +461,16 @@ impl Context {
             }
             Expr::Memset(a) => {
                 let [d, v, n] = [0, 1, 2].map(|i| self.eval(&a[i], g));
-                self.mem.memset(d, v, n);
+                if g.bulk(d, n) {
+                    self.mem.memset(d, v, n);
+                }
                 d
             }
             Expr::Memcpy(a) => {
                 let [d, s, n] = [0, 1, 2].map(|i| self.eval(&a[i], g));
-                self.mem.memcpy(d, s, n);
+                if g.bulk(d, n) {
+                    self.mem.memcpy(d, s, n);
+                }
                 d
             }
             Expr::Free(a) => {
@@ -1038,7 +1060,24 @@ mod tests {
         g.loop_budget = 50;
         let p = c.compile("n = 0; while(n += 1); n").unwrap();
         assert!(c.run(&p, &mut g) <= 51.0);
-        c.compile("memset(0, 0, 1/0)").unwrap();
+        // filling and copying memory count too, or this would take an hour
+        for bulk in ["memset(0, 1, 1/0)", "memcpy(1, 0, 8388607)"] {
+            g.loop_budget = 600_000;
+            let p = c.compile(&format!("loop(1000, {bulk})")).unwrap();
+            c.run(&p, &mut g);
+            assert!(g.loop_budget < 300_000, "{bulk}");
+        }
+        // but only for what they write
+        g.loop_budget = 1_000;
+        for small in [
+            "memset(8388607, 1, 9999999)",
+            "memcpy(-9999999, 0, 9999999)",
+            "memset(0, 1, 9)",
+        ] {
+            let p = c.compile(small).unwrap();
+            c.run(&p, &mut g);
+            assert_eq!(g.loop_budget, 1_000, "{small}");
+        }
     }
 
     #[test]
@@ -1152,6 +1191,11 @@ mod tests {
             ("memset(0, 5, -1); megabuf(0)", 0.0),
             ("memset(1/0, 5, 3)*0 + megabuf(0)", f64::NAN),
             ("memset(0, 5, 3); memset(1, 0, 1); megabuf(1)", 0.0),
+            // zero keeps its sign
+            (
+                "megabuf(0) = 0; memset(0, -0, 1); atan2(megabuf(0), -1)",
+                -std::f64::consts::PI,
+            ),
             // copies may overlap in either direction
             (
                 "0[] = 1; 1[] = 2; 2[] = 3; memcpy(1, 0, 2); 1[] * 10 + 2[]",

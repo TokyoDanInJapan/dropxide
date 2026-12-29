@@ -109,7 +109,15 @@ pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
     depth: u32,
+    /// How deep the expression just parsed is because of chains in it, such as
+    /// `1 + 1 + 1`.
+    links: u32,
 }
+
+/// Chains become trees as deep as they are long, and later steps walk trees by
+/// recursion. Browsers give that much less room than other programs get.
+const MAX_LINKS: u32 = 2_000;
+const MAX_DIMENSIONS: usize = 8;
 
 const MODIFIERS: [&str; 12] = [
     "static",
@@ -163,6 +171,7 @@ impl Parser {
             tokens,
             pos: 0,
             depth: 0,
+            links: 0,
         }
     }
 
@@ -227,6 +236,22 @@ impl Parser {
         let r = f(self);
         self.depth -= 1;
         r
+    }
+
+    /// Parse something that sits beside what came before it, not on top of it.
+    fn beside<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let before = std::mem::take(&mut self.links);
+        let r = f(self)?;
+        self.links = self.links.max(before);
+        Ok(r)
+    }
+    /// Add one more link to a chain.
+    fn link(&mut self) -> Result<()> {
+        self.links += 1;
+        if self.links > MAX_LINKS {
+            return Err(format!("line {}: the expression is too long", self.line()));
+        }
+        Ok(())
     }
 
     fn at_type(&self) -> bool {
@@ -296,6 +321,9 @@ impl Parser {
                 }
                 self.pos += 1;
                 self.expect("]")?;
+                if sizes.len() > MAX_DIMENSIONS {
+                    return self.err("fewer dimensions");
+                }
             }
             self.skip_semantic()?;
             let init = if !self.eat("=") {
@@ -511,7 +539,8 @@ impl Parser {
     fn expr(&mut self) -> Result<Expr> {
         let mut e = self.assignment()?;
         while self.eat(",") {
-            e = Expr::Comma(Box::new(e), Box::new(self.assignment()?));
+            e = Expr::Comma(Box::new(e), Box::new(self.beside(Self::assignment)?));
+            self.link()?;
         }
         Ok(e)
     }
@@ -520,8 +549,9 @@ impl Parser {
         self.nested(|p| {
             if p.eat("{") {
                 let mut items = Vec::new();
+                p.links = 0;
                 while !p.eat("}") {
-                    items.push(p.assignment()?);
+                    items.push(p.beside(Self::assignment)?);
                     if !p.eat(",") {
                         p.expect("}")?;
                         break;
@@ -531,9 +561,9 @@ impl Parser {
             }
             let left = p.binary(0)?;
             if p.eat("?") {
-                let a = p.assignment()?;
+                let a = p.beside(Self::assignment)?;
                 p.expect(":")?;
-                let b = p.assignment()?;
+                let b = p.beside(Self::assignment)?;
                 return Ok(Expr::Cond(Box::new([left, a, b])));
             }
             let op = match p.peek() {
@@ -554,7 +584,8 @@ impl Parser {
                 _ => return Ok(left),
             };
             p.pos += 1;
-            Ok(Expr::Assign(op, Box::new(left), Box::new(p.assignment()?)))
+            let right = p.beside(Self::assignment)?;
+            Ok(Expr::Assign(op, Box::new(left), Box::new(right)))
         })
     }
 
@@ -566,7 +597,9 @@ impl Parser {
                 break;
             };
             self.pos += 1;
-            left = Expr::Binary(op, Box::new(left), Box::new(self.binary(p)?));
+            let right = self.beside(|s| s.binary(p))?;
+            left = Expr::Binary(op, Box::new(left), Box::new(right));
+            self.link()?;
         }
         Ok(left)
     }
@@ -608,16 +641,18 @@ impl Parser {
     fn args(&mut self) -> Result<Vec<Expr>> {
         self.expect("(")?;
         let mut v = Vec::new();
+        self.links = 0;
         while !self.eat(")") {
             if !v.is_empty() {
                 self.expect(",")?;
             }
-            v.push(self.assignment()?);
+            v.push(self.beside(Self::assignment)?);
         }
         Ok(v)
     }
 
     fn postfix(&mut self) -> Result<Expr> {
+        self.links = 0;
         let mut e = match self.peek().cloned() {
             Some(Tok::Int(n)) => {
                 self.pos += 1;
@@ -644,7 +679,7 @@ impl Parser {
             if self.eat(".") {
                 e = Expr::Member(Box::new(e), self.ident()?);
             } else if self.eat("[") {
-                e = Expr::Index(Box::new(e), Box::new(self.expr()?));
+                e = Expr::Index(Box::new(e), Box::new(self.beside(Self::expr)?));
                 self.expect("]")?;
             } else if self.eat("++") {
                 e = Expr::Step("++", false, Box::new(e));
@@ -653,6 +688,7 @@ impl Parser {
             } else {
                 return Ok(e);
             }
+            self.link()?;
         }
     }
 }

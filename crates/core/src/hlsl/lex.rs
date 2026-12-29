@@ -51,7 +51,8 @@ const MAX_TOKENS: usize = 200_000;
 pub fn strip_comments(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
-    while let Some(i) = rest.find("//").into_iter().chain(rest.find("/*")).min() {
+    let starts = |s: &str, i: usize| matches!(s.as_bytes().get(i + 1), Some(b'/' | b'*'));
+    while let Some((i, _)) = rest.match_indices('/').find(|(i, _)| starts(rest, *i)) {
         out.push_str(&rest[..i]);
         let comment = &rest[i..];
         let len = if comment.starts_with("//") {
@@ -148,6 +149,8 @@ struct Macro {
 #[derive(Default)]
 pub struct Preprocessor {
     macros: HashMap<Rc<str>, Macro>,
+    /// Tokens handled so far, for [`MAX_TOKENS`].
+    work: usize,
 }
 
 impl Preprocessor {
@@ -242,9 +245,11 @@ impl Preprocessor {
         Ok(())
     }
 
-    fn expand(&self, input: Vec<Token>, out: &mut Vec<Token>) -> Result<(), String> {
-        let mut work = 0;
-        self.expand_within(input, out, &mut work, 0)
+    fn expand(&mut self, input: Vec<Token>, out: &mut Vec<Token>) -> Result<(), String> {
+        let mut work = self.work;
+        let result = self.expand_within(input, out, &mut work, 0);
+        self.work = work;
+        result
     }
 
     fn expand_within(
@@ -352,7 +357,7 @@ impl Preprocessor {
         Ok(())
     }
 
-    fn condition(&self, text: &str, line: u32) -> Result<bool, String> {
+    fn condition(&mut self, text: &str, line: u32) -> Result<bool, String> {
         let mut raw = Vec::new();
         tokenise(text, line, &mut raw)?;
         // settle defined(X) before macros expand

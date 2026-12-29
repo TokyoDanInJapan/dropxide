@@ -25,6 +25,17 @@ const INPUTS: [&str; 16] = [
 ];
 type Host = [f64; INPUTS.len()];
 
+/// What the other equations of a preset need from its per-frame ones, and how
+/// to draw its shapes and waves.
+struct Turn {
+    host: Host,
+    q: [f64; 32],
+    /// The scale of its waves.
+    scale: f64,
+    /// Fades the shapes and waves of a preset that is coming or going.
+    alpha: f64,
+}
+
 /// Declare a struct of variable slots, one field per variable name.
 macro_rules! slots {
     ($name:ident { $($var:ident)* }) => {
@@ -166,6 +177,22 @@ struct Transition {
     /// The usual time between frames in seconds, or 0 before the first. Uneven
     /// frames would otherwise make the pattern stir the picture in jerks.
     interval: f64,
+}
+
+impl Transition {
+    /// Move on by `dt` seconds, once the pattern is ready.
+    fn advance(&mut self, sound: &Sound, dt: f64) {
+        if let Some(pattern) = self.pattern.work() {
+            self.elapsed += dt * pattern.pace(sound.now[0]);
+            let first = self.interval == 0.0;
+            self.interval += (dt - self.interval) * if first { 1.0 } else { 0.05 };
+        }
+    }
+
+    /// How far it has gone, from 0 to 1.
+    fn progress(&self) -> f64 {
+        self.elapsed / self.duration
+    }
 }
 
 /// MilkDrop's `CosineInterp`.
@@ -528,18 +555,23 @@ impl Engine {
         self.q_init = save(&self.ctx, &self.shared.q);
         for w in &mut self.waves {
             load(&mut w.ctx, &w.shared.q, &self.q_init);
-            if let Some(p) = &w.init {
+            if let Some(p) = &w.init.take() {
                 w.ctx.run(p, g);
             }
             w.t = save(&w.ctx, &w.shared.t);
         }
         for s in &mut self.shapes {
             load(&mut s.ctx, &s.shared.q, &self.q_init);
-            if let Some(p) = &s.init {
+            if let Some(p) = &s.init.take() {
                 s.ctx.run(p, g);
             }
             s.t = save(&s.ctx, &s.shared.t);
         }
+    }
+
+    /// How far this preset is through its time, as its equations see it.
+    fn progress(&self) -> f64 {
+        (self.time / 30.0).min(1.0)
     }
 
     fn host(&self, sound: &Sound, fps: f64) -> Host {
@@ -551,7 +583,7 @@ impl Engine {
             self.time,
             self.frame_no as f64,
             fps,
-            (self.time / 30.0).min(1.0),
+            self.progress(),
             gx,
             gy,
             self.size[0],
@@ -567,9 +599,8 @@ impl Engine {
         ]
     }
 
-    /// Move time on and run the per-frame equations. Returns what the other
-    /// equations need from them.
-    fn equations(&mut self, sound: &Sound, dt: f64, fps: f64) -> (Host, [f64; 32]) {
+    /// Move time on and run the per-frame equations.
+    fn equations(&mut self, sound: &Sound, dt: f64, fps: f64) -> Turn {
         self.time += dt;
         self.globals.begin_frame();
         let host = self.host(sound, fps);
@@ -581,7 +612,13 @@ impl Engine {
         if let Some(p) = &self.per_frame {
             self.ctx.run(p, &mut self.globals);
         }
-        (host, save(&self.ctx, &self.shared.q))
+        Turn {
+            host,
+            q: save(&self.ctx, &self.shared.q),
+            // custom waves keep this even if another preset's settings mix in
+            scale: self.ctx.vars[self.vars.wave_scale],
+            alpha: 1.0,
+        }
     }
 
     /// Advance by `dt` seconds and rebuild [`Engine::frame`].
@@ -589,71 +626,42 @@ impl Engine {
         let smooth = self.smooth();
         let mut transition = self.transition.take();
         if let Some(t) = &mut transition {
-            if let Some(pattern) = t.pattern.work() {
-                t.elapsed += dt * pattern.pace(sound.now[0]);
-                let first = t.interval == 0.0;
-                t.interval += (dt - t.interval) * if first { 1.0 } else { 0.05 };
-            }
+            t.advance(sound, dt);
         }
         let mut transition = transition.filter(|t| t.elapsed < t.duration);
 
         let aspect = Aspect::new(self.size[0], self.size[1]);
-        let (host, q) = self.equations(sound, dt, fps);
-        // custom waves keep their own preset's scale
-        let scale = self.ctx.vars[self.vars.wave_scale];
+        let mut turn = self.equations(sound, dt, fps);
         let mut morph = None;
         let mut old = transition.as_mut().map(|t| {
-            let progress = t.elapsed / t.duration;
-            let (host, q) = t.old.equations(sound, dt, fps);
+            let progress = t.progress();
+            let mut old_turn = t.old.equations(sound, dt, fps);
+            (turn.alpha, old_turn.alpha) = (progress, 1.0 - progress);
             self.mix_settings(&t.old, progress);
-            let old = &mut t.old;
-            morph = Some((old.ctx.vars[old.vars.wave_mode], ease(progress)));
-            (old, t.pattern.ready(), t.interval, progress, host, q)
+            morph = Some((t.old.ctx.vars[t.old.vars.wave_mode], ease(progress)));
+            (t, old_turn)
         });
 
         self.frame.before_warp.clear();
         self.frame.before_warp.smooth = smooth;
         self.frame.after_warp.smooth = smooth;
         self.motion_vectors(); // these trace last frame's mesh
-        self.warp(&host, &q, aspect);
+        self.warp(&turn, aspect);
         self.end_blend();
-        if let Some((old, pattern, interval, progress, host, q)) = &mut old {
-            old.warp(host, q, aspect);
-            match pattern {
-                Some(pattern) => {
-                    self.frame.mix.extend(pattern.at(*progress));
-                    self.frame.layers.extend(pattern.layers(*progress));
-                    self.frame.mask = pattern.mask(*progress);
-                }
-                // until the pattern is ready, only the old preset shows
-                None => {
-                    let [gx, gy] = self.frame.grid;
-                    self.frame.mix.resize(self.frame.mesh.len(), 0.0);
-                    self.frame.layers.resize(gx * gy, 1);
-                }
-            }
-            let verts = self.frame.mesh.iter_mut().zip(&old.frame.mesh);
-            for ((new, old), mix) in verts.zip(&self.frame.mix) {
-                for i in 2..4 {
-                    new[i] = new[i] * mix + old[i] * (1.0 - mix);
-                }
-            }
-            if let Some(pattern) = pattern {
-                pattern.stir(*progress, *interval * 60.0, &mut self.frame.mesh, aspect);
-            }
+        if let Some((t, old_turn)) = &mut old {
+            t.old.warp(old_turn, aspect);
+            self.mix_meshes(t, aspect);
         }
 
         let mut out = std::mem::take(&mut self.frame.after_warp);
         out.clear();
-        let alpha = old.as_ref().map_or(1.0, |o| o.3);
-        self.draw_shapes(&mut out, &host, &q, aspect, alpha);
-        if let Some((old, _, _, progress, host, q)) = &mut old {
-            old.draw_shapes(&mut out, host, q, aspect, 1.0 - *progress);
+        self.draw_shapes(&mut out, &turn, aspect);
+        if let Some((t, old_turn)) = &mut old {
+            t.old.draw_shapes(&mut out, old_turn, aspect);
         }
-        self.draw_waves(&mut out, &host, &q, sound, aspect, scale, alpha);
-        if let Some((old, _, _, progress, host, q)) = &mut old {
-            let scale = old.ctx.vars[old.vars.wave_scale];
-            old.draw_waves(&mut out, host, q, sound, aspect, scale, 1.0 - *progress);
+        self.draw_waves(&mut out, &turn, sound, aspect);
+        if let Some((t, old_turn)) = &mut old {
+            t.old.draw_waves(&mut out, old_turn, sound, aspect);
         }
         self.frame.after_warp = out;
         self.finish(sound, aspect, morph);
@@ -666,15 +674,42 @@ impl Engine {
             g(v.blur1_edge_darken),
         );
         self.frame.blur = blur;
-        self.frame.uniforms = self.constants(sound, fps, &q, blur);
+        self.frame.uniforms = self.constants(sound, fps, &turn.q, blur);
         // both presets read the same blurred pictures, so both need its range
-        self.frame.old_uniforms = old.and_then(|(old, _, _, _, _, q)| {
-            let uniforms = old.constants(sound, fps, &q, blur);
-            old.frame_no += 1;
+        self.frame.old_uniforms = old.and_then(|(t, old_turn)| {
+            let uniforms = t.old.constants(sound, fps, &old_turn.q, blur);
+            t.old.frame_no += 1;
             uniforms
         });
         self.frame_no += 1;
         self.transition = transition;
+    }
+
+    /// Mix the old preset's mesh into this one's, as far as the change has gone.
+    fn mix_meshes(&mut self, t: &Transition, aspect: Aspect) {
+        let (progress, pattern) = (t.progress(), t.pattern.ready());
+        match pattern {
+            Some(pattern) => {
+                self.frame.mix.extend(pattern.at(progress));
+                self.frame.layers.extend(pattern.layers(progress));
+                self.frame.mask = pattern.mask(progress);
+            }
+            // until the pattern is ready, only the old preset shows
+            None => {
+                let [gx, gy] = self.frame.grid;
+                self.frame.mix.resize(self.frame.mesh.len(), 0.0);
+                self.frame.layers.resize(gx * gy, 1);
+            }
+        }
+        let verts = self.frame.mesh.iter_mut().zip(&t.old.frame.mesh);
+        for ((new, old), mix) in verts.zip(&self.frame.mix) {
+            for i in 2..4 {
+                new[i] = new[i] * mix + old[i] * (1.0 - mix);
+            }
+        }
+        if let Some(pattern) = pattern {
+            pattern.stir(progress, t.interval * 60.0, &mut self.frame.mesh, aspect);
+        }
     }
 
     /// Move the settings that both presets share part way from the old ones.
@@ -721,7 +756,7 @@ impl Engine {
         mv.draw(&mut f.before_warp, &f.mesh, f.grid, self.size);
     }
 
-    fn warp(&mut self, host: &Host, q: &[f64; 32], aspect: Aspect) {
+    fn warp(&mut self, Turn { host, q, .. }: &Turn, aspect: Aspect) {
         let m = motion(&self.ctx, &self.motion);
         let speed = self.ctx.vars[self.vars.warp_anim_speed];
         let field = WarpField::new(self.time * speed, self.ctx.vars[self.vars.warp_scale]);
@@ -772,15 +807,7 @@ impl Engine {
         }
     }
 
-    /// `alpha` fades the shapes of a preset that is coming or going.
-    fn draw_shapes(
-        &mut self,
-        out: &mut Batch,
-        host: &Host,
-        q: &[f64; 32],
-        aspect: Aspect,
-        alpha: f64,
-    ) {
+    fn draw_shapes(&mut self, out: &mut Batch, Turn { host, q, alpha, .. }: &Turn, aspect: Aspect) {
         for s in &mut self.shapes {
             for i in 0..s.spec.instances {
                 let c = &mut s.ctx;
@@ -820,17 +847,13 @@ impl Engine {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn draw_waves(
-        &mut self,
-        out: &mut Batch,
-        host: &Host,
-        q: &[f64; 32],
-        sound: &Sound,
-        aspect: Aspect,
-        scale: f64,
-        alpha: f64,
-    ) {
+    fn draw_waves(&mut self, out: &mut Batch, turn: &Turn, sound: &Sound, aspect: Aspect) {
+        let Turn {
+            host,
+            q,
+            scale,
+            alpha,
+        } = turn;
         for w in &mut self.waves {
             let (c, s) = (&mut w.ctx, &w.spec);
             load(c, &w.shared.q, q);
@@ -913,7 +936,7 @@ impl Engine {
             time: self.time,
             fps,
             frame: self.frame_no as f64,
-            progress: (self.time / 30.0).min(1.0),
+            progress: self.progress(),
             sound,
             size: self.size,
             blur,
@@ -1000,6 +1023,44 @@ mod tests {
         }
         assert_eq!(e.frame.decay, 153.0 / 255.0);
         assert_eq!(e.ctx.get("q1"), 3.0, "user variables persist");
+    }
+
+    /// Presets draw from one random sequence, so running a block earlier or
+    /// later would change every picture that uses `rand`.
+    #[test]
+    fn blocks_of_equations_run_in_the_order_that_keeps_random_numbers_the_same() {
+        // each block adds its own number to a list, then uses a random number
+        let note = |id: u32| format!("i=gmegabuf(0)+1; gmegabuf(0)=i; gmegabuf(i)={id}+rand(1);");
+        let text = format!(
+            "per_frame_init_1={}\nper_frame_1={}\nper_pixel_1={}\n\
+             shapecode_0_enabled=1\nshapecode_0_num_inst=2\nshape_0_init1={}\nshape_0_per_frame1={}\n\
+             wavecode_0_enabled=1\nwavecode_0_samples=3\nwave_0_init1={}\nwave_0_per_frame1={}\nwave_0_per_point1={}\n",
+            note(1), note(2), note(3), note(4), note(5), note(6), note(7), note(8),
+        );
+        let runs = |e: &Engine| {
+            let mut runs: Vec<(u32, u32)> = Vec::new();
+            for i in 1..=e.globals.mem.get(0.0) as u32 {
+                let id = e.globals.mem.get(i as f64) as u32;
+                match runs.last_mut().filter(|r| r.0 == id) {
+                    Some(r) => r.1 += 1,
+                    None => runs.push((id, 1)),
+                }
+            }
+            runs
+        };
+        let vertices = ((DEFAULT_GRID[0] + 1) * (DEFAULT_GRID[1] + 1)) as u32;
+        let frame = [(2, 1), (3, vertices), (5, 2), (7, 1), (8, 3)];
+        let mut want = vec![(1, 1), (6, 1), (4, 1)];
+        want.extend(frame);
+        let mut old = engine(&text);
+        old.advance(&Sound::default(), 0.1, 60.0);
+        assert_eq!(runs(&old), want);
+        let mut new = engine(&text);
+        new.blend_from(old, 1.0);
+        new.advance(&Sound::default(), 0.1, 60.0);
+        assert_eq!(runs(&new), want);
+        want.extend(frame);
+        assert_eq!(runs(&new.transition.as_ref().unwrap().old), want);
     }
 
     #[test]

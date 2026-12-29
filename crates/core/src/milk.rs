@@ -184,13 +184,22 @@ impl Ini {
 /// Parse the number a string starts with, as C's `atof` would.
 fn leading_number(s: &str) -> Option<f64> {
     let s = s.trim_start();
-    let end = s
-        .find(|c: char| !(c.is_ascii_digit() || "+-.eE".contains(c)))
-        .unwrap_or(s.len());
-    (1..=end)
-        .rev()
-        .find_map(|n| s[..n].parse::<f64>().ok())
-        .filter(|v| v.is_finite())
+    let b = s.as_bytes();
+    let sign = |i: usize| i + matches!(b.get(i), Some(b'+' | b'-')) as usize;
+    let digits = |i: usize| i + b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let mut end = digits(sign(0));
+    if b.get(end) == Some(&b'.') {
+        end = digits(end + 1);
+    }
+    if matches!(b.get(end), Some(b'e' | b'E')) {
+        let first = sign(end + 1);
+        let last = digits(first);
+        // without digits, this is not an exponent
+        if last > first {
+            end = last;
+        }
+    }
+    s[..end].parse().ok().filter(|v: &f64| v.is_finite())
 }
 
 /// Parse preset text. Unknown keys are ignored and missing ones take defaults,
@@ -290,6 +299,32 @@ mod tests {
         ] {
             assert_eq!(parse(text).params[i], want, "{text}");
         }
+    }
+
+    #[test]
+    fn numbers_end_where_c_would_end_them() {
+        for (text, want) in [
+            ("5", Some(5.0)),
+            (" -2.5e1x", Some(-25.0)),
+            ("+.5", Some(0.5)),
+            ("5.", Some(5.0)),
+            ("1.2.3", Some(1.2)),
+            ("1-2", Some(1.0)),
+            ("1e", Some(1.0)),
+            ("1e+", Some(1.0)),
+            ("1E-2", Some(0.01)),
+            ("1e999", None),
+            ("+-1", None),
+            ("-", None),
+            (".", None),
+            ("e5", None),
+            ("", None),
+        ] {
+            assert_eq!(leading_number(text), want, "{text}");
+        }
+        // this took minutes when every length was tried in turn
+        let long = "1".repeat(200) + &"-".repeat(2_000_000);
+        assert!(leading_number(&long).is_some());
     }
 
     #[test]
