@@ -39,7 +39,7 @@ wave_1_per_point3=x = 0.5; y = 0.5; a = 0;
 per_frame_1=dt = min(60/fps, 4);
 per_frame_2=low = low + (min(bass_att, 2) - low)*(1 - pow(0.9, dt));
 per_frame_3=// distances are in tiles; the warp shader and the road below must agree on them
-per_frame_4=speed = (0.05 + 0.05*low)*dt;
+per_frame_4=speed = (0.045 + 0.030*low)*dt;
 per_frame_5=travel = travel + speed;
 per_frame_6=travel = travel - 64*above(travel, 64);
 per_frame_7=q1 = travel;
@@ -195,7 +195,7 @@ comp_96=`    float3 neon = lerp(float3(0.10, 0.75, 1.0), float3(1.0, 0.15, 0.75)
 comp_97=`    float panel = 1 - smoothstep(0.36, 0.47, max(f.x, f.y));
 comp_98=`    loud = saturate(loud*1.7 - 0.12);
 comp_99=`    // the nearest tiles are large, so they are dimmer: a bright row must not flash as it leaves
-comp_100=`    float3 lit = lerp(neon, float3(1.0, 0.92, 0.80), loud*0.30)*loud*panel*1.35*saturate(0.15 + 0.45*z);
+comp_100=`    float3 lit = lerp(neon, float3(1.0, 0.92, 0.80), loud*0.30)*loud*panel*0.95*saturate(0.15 + 0.45*z);
 comp_101=`    // the walls of a raised tile are dark glass, bright along the top and the corners
 comp_102=`    if (side > 0)
 comp_103=`    {
@@ -203,7 +203,7 @@ comp_104=`        float along = side > 1.5 ? f.y : f.x;
 comp_105=`        edge = max(smoothstep(0.48 - soft.x, 0.5, along)*0.6, 1 - smoothstep(0.012, 0.03 + soft.x, drop));
 comp_106=`        lit = neon*(0.05 + 0.40*loud)*exp(-drop*2.5)*(side > 1.5 ? 0.55 : 1)*saturate(0.3 + 0.45*z);
 comp_107=`    }
-comp_108=`    float3 road = float3(0.015, 0.008, 0.04) + (neon*edge*(0.45 + 0.35*q5) + lit)*(1 - far);
+comp_108=`    float3 road = float3(0.015, 0.008, 0.04) + (neon*edge*(0.45 + 0.20*q5) + lit)*(1 - far);
 comp_109=`    // the far road sinks into dark haze, under a thin line of light at the horizon
 comp_110=`    road = lerp(road, float3(0.16, 0.03, 0.20), far*far);
 comp_111=`    road += float3(1.0, 0.30, 0.55)*exp(-down*90)*0.5;
