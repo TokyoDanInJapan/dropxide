@@ -46,7 +46,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Rainy Window | Drops that change shape, pulse with the sound and bend the light of a city passing by, drawn with 97 custom shapes |
 | Rose Window | A flight along a tunnel of stained glass, whose rings turn and open with different notes |
 | Silk Attractor | 2,048 dots that follow an equation, lit as cloth that tumbles in 3D while the music wrings and ripples it |
-| Slow Star | 3D noise wrapped round a star, with a corona made by feedback |
+| Slow Star | 3D noise wrapped round a star that changes shape, with flares made from the live sound wave and a corona made by feedback |
 | Tide Pool | Patterns that grow from blurred copies of the picture |
 
 To make more, use the `make-presets` skill in `.claude/skills` with Claude Code. Its instructions and tools also work by hand.
