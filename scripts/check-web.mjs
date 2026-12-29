@@ -152,20 +152,26 @@ try {
 
   for (const name of JSON.parse(readFileSync(new URL("../web/presets/index.json", import.meta.url)))) {
     await until(`document.body.dataset.frames > 0`, "the first frame");
-    await run(`document.querySelector(${JSON.stringify(`[data-preset="${name}"]`)}).click();
-      document.body.dataset.goal = +document.body.dataset.frames + 15;`);
-    await until(`document.body.dataset.playing === ${JSON.stringify(name)} && +document.body.dataset.frames > +document.body.dataset.goal`, `${name} to play`, 60_000);
-    const data = await shoot(name);
-    // decode in the page, away from the toolbar at the bottom
-    const lit = await run(`(async () => {
-      const image = await createImageBitmap(new Blob([Uint8Array.from(atob("${data}"), (c) => c.charCodeAt(0))]));
-      const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
-      context.drawImage(image, 0, 0);
-      const { data } = context.getImageData(0, 0, image.width, image.height * 0.7 | 0);
-      let n = 0;
-      for (let i = 0; i < data.length; i += 4) n += Math.max(data[i], data[i + 1], data[i + 2]) > 60;
-      return n / (data.length / 4);
-    })()`);
+    await run(`document.querySelector(${JSON.stringify(`[data-preset="${name}"]`)}).click()`);
+    await until(`document.body.dataset.playing === ${JSON.stringify(name)}`, `${name} to play`, 60_000);
+    // the last preset takes 1.7 seconds to go, and a frame counts for 0.1 seconds at most
+    const [frame] = await Promise.all([run(`+document.body.dataset.frames`), sleep(1800)]);
+    await until(`+document.body.dataset.frames > ${frame + 18}`, `${name} to replace the last preset`);
+    // some presets start dark and take a few seconds to brighten
+    let lit = 0;
+    for (const end = Date.now() + 20_000; !(lit > 0.01) && Date.now() < end; await sleep(100)) {
+      const data = await shoot(name);
+      // decode in the page, away from the toolbar at the bottom
+      lit = await run(`(async () => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob("${data}"), (c) => c.charCodeAt(0))]));
+        const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        context.drawImage(image, 0, 0);
+        const { data } = context.getImageData(0, 0, image.width, image.height * 0.7 | 0);
+        let n = 0;
+        for (let i = 0; i < data.length; i += 4) n += Math.max(data[i], data[i + 1], data[i + 2]) > 60;
+        return n / (data.length / 4);
+      })()`);
+    }
     console.log(`${name}: ${(lit * 100).toFixed(1)}% of pixels lit`);
     const warnings = await run(`document.body.dataset.warnings`);
     if (warnings) throw new Error(`${name}: ${warnings}`);
