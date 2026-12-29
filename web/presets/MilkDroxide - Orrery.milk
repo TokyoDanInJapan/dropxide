@@ -183,7 +183,7 @@ per_frame_56=q19 = 0.15*sin(time*0.101); q20 = 0.12*sin(time*0.077 + 2);
 per_frame_57=q21 = 2.35 + 0.40*sin(time*0.089 + 1) - 0.05*q1;
 per_frame_58=q22 = yaw;
 per_frame_59=// a tall screen needs a wider view
-per_frame_60=q23 = if(above(aspectx, 1.01), 1.32, 1.52);
+per_frame_60=q23 = if(above(aspectx, 1.01), 1.25, 1.42);
 per_frame_61=// the sun, then each planet: its place on the screen, its nearness, its size, and its place in space
 per_frame_62=wx = 0; wy = 0; wz = 0;
 per_frame_63=// through the camera: turn, tip, then perspective
@@ -235,16 +235,50 @@ per_frame_108=  gmegabuf(at + 3) = (0.026 + 0.018*(0.5 + 0.5*sin(ring*2.7)) + 0.
 per_frame_109=  gmegabuf(at + 4) = wx; gmegabuf(at + 5) = wy; gmegabuf(at + 6) = wz;
 per_frame_110=  gmegabuf(17000 + ring) = ring;
 per_frame_111=  ring = ring + 1);
-per_frame_112=// sort them, so that near planets cover far ones
-per_frame_113=i = 0;
-per_frame_114=loop(7,
-per_frame_115=  j = 0;
-per_frame_116=  loop(7,
-per_frame_117=    one = gmegabuf(17000 + j); two = gmegabuf(17001 + j);
-per_frame_118=    swap = above(gmegabuf(17102 + one*8), gmegabuf(17102 + two*8));
-per_frame_119=    gmegabuf(17000 + j) = if(swap, two, one); gmegabuf(17001 + j) = if(swap, one, two);
-per_frame_120=    j = j + 1);
-per_frame_121=  i = i + 1);
+per_frame_112=// the brass ring outside spins in the same way, moved by the lowest notes and the middle ones.
+per_frame_113=// q4 to q6 and q27 to q29 are two of its spokes, as the camera sees them
+per_frame_114=band = 0.6*gmegabuf(16900);
+per_frame_115=  // spin the ring on all three axes. Its own notes and its neighbours' drive each axis
+per_frame_116=  at = 17200 + ring*8;
+per_frame_117=  if(equal(abs(gmegabuf(at)) + abs(gmegabuf(at + 1)) + abs(gmegabuf(at + 2)), 0),
+per_frame_118=    exec2(gmegabuf(at) = 1, exec2(gmegabuf(at + 5) = cos(ring*0.5 - 1.2)*1, gmegabuf(at + 4) = sin(ring*0.5 - 1.2)*0.5)), 0);
+per_frame_119=  next = gmegabuf(16900 + ((ring + 3) % 8)); other = gmegabuf(16900 + ((ring + 5) % 8));
+per_frame_120=  way = 1 - 2*(ring % 2);
+per_frame_121=  t1 = dt/60*way*(0.06 + 1.15*band*band + 0.25*pulse);
+per_frame_122=  t2 = dt/60*(0.05 + 0.70*next*next);
+per_frame_123=  t3 = dt/60*way*(0.04 + 0.90*other*other);
+per_frame_124=  k = 0;
+per_frame_125=  loop(2,
+per_frame_126=    b0 = at + k*3;
+per_frame_127=    v0 = gmegabuf(b0); v1 = gmegabuf(b0 + 1); v2 = gmegabuf(b0 + 2);
+per_frame_128=    u1 = v1*cos(t1) - v2*sin(t1); u2 = v1*sin(t1) + v2*cos(t1); v1 = u1; v2 = u2;
+per_frame_129=    u0 = v0*cos(t2) + v2*sin(t2); u2 = v2*cos(t2) - v0*sin(t2); v0 = u0; v2 = u2;
+per_frame_130=    u0 = v0*cos(t3) - v1*sin(t3); u1 = v0*sin(t3) + v1*cos(t3); v0 = u0; v1 = u1;
+per_frame_131=    gmegabuf(b0) = v0; gmegabuf(b0 + 1) = v1; gmegabuf(b0 + 2) = v2;
+per_frame_132=    k = k + 1);
+per_frame_133=  // keep the spokes one unit long and square to each other
+per_frame_134=  size = 1/sqrt(gmegabuf(at)*gmegabuf(at) + gmegabuf(at + 1)*gmegabuf(at + 1) + gmegabuf(at + 2)*gmegabuf(at + 2));
+per_frame_135=  gmegabuf(at) = gmegabuf(at)*size; gmegabuf(at + 1) = gmegabuf(at + 1)*size; gmegabuf(at + 2) = gmegabuf(at + 2)*size;
+per_frame_136=  dot = gmegabuf(at)*gmegabuf(at + 3) + gmegabuf(at + 1)*gmegabuf(at + 4) + gmegabuf(at + 2)*gmegabuf(at + 5);
+per_frame_137=  v0 = gmegabuf(at + 3) - dot*gmegabuf(at); v1 = gmegabuf(at + 4) - dot*gmegabuf(at + 1); v2 = gmegabuf(at + 5) - dot*gmegabuf(at + 2);
+per_frame_138=  size = 1/sqrt(v0*v0 + v1*v1 + v2*v2);
+per_frame_139=  gmegabuf(at + 3) = v0*size; gmegabuf(at + 4) = v1*size; gmegabuf(at + 5) = v2*size;
+per_frame_140=vx = gmegabuf(at); vy = gmegabuf(at + 1); vz = gmegabuf(at + 2);
+per_frame_141=z1 = vx*q16 + vz*q15;
+per_frame_142=q4 = vx*q15 - vz*q16; q5 = vy*q17 + z1*q18; q6 = z1*q17 - vy*q18;
+per_frame_143=vx = gmegabuf(at + 3); vy = gmegabuf(at + 4); vz = gmegabuf(at + 5);
+per_frame_144=z1 = vx*q16 + vz*q15;
+per_frame_145=q27 = vx*q15 - vz*q16; q28 = vy*q17 + z1*q18; q29 = z1*q17 - vy*q18;
+per_frame_146=// sort them, so that near planets cover far ones
+per_frame_147=i = 0;
+per_frame_148=loop(7,
+per_frame_149=  j = 0;
+per_frame_150=  loop(7,
+per_frame_151=    one = gmegabuf(17000 + j); two = gmegabuf(17001 + j);
+per_frame_152=    swap = above(gmegabuf(17102 + one*8), gmegabuf(17102 + two*8));
+per_frame_153=    gmegabuf(17000 + j) = if(swap, two, one); gmegabuf(17001 + j) = if(swap, one, two);
+per_frame_154=    j = j + 1);
+per_frame_155=  i = i + 1);
 comp_1=`// small round stars, one or none to a cell. p is 1 across the longer side of the screen
 comp_2=`float stars(float2 p)
 comp_3=`{
@@ -260,36 +294,54 @@ comp_12=`{
 comp_13=`    float2 p = (uv - 0.5)*aspect.xy;
 comp_14=`    // the same scale as the orbits, which shrink to fit the shorter side
 comp_15=`    float2 e = float2(p.x, -p.y)/min(aspect.x, aspect.y);
-comp_16=`    // the chart lies flat under the orbits. Follow the line of sight down to it
-comp_17=`    float below = max(q23*q18 - e.y*q17, 0.02);
-comp_18=`    float2 v;
-comp_19=`    v.y = e.y*q21/below;
-comp_20=`    float deep = (q21 + v.y*q17)/q23;
-comp_21=`    v.x = e.x*deep;
-comp_22=`    e = float2(v.x*q15 + v.y*q16 + q19, v.y*q15 - v.x*q16 + q20);
-comp_23=`    // lines keep the same thickness on the screen
-comp_24=`    float w = clamp(deep/sqrt(q18), 0.8, 5);
-comp_25=`    float far = length(e);
-comp_26=`    float3 chart = lerp(float3(0.03, 0.13, 0.14), float3(0.004, 0.012, 0.03), saturate(far*0.95));
-comp_27=`    float fine = tex2D(sampler_noise_hq, e*0.45).x;
-comp_28=`    ret = chart*(0.7 + 0.6*fine);
-comp_29=`    // a star chart engraved behind: circles and spokes
-comp_30=`    float circle = abs(frac(far*5 + 0.5) - 0.5)/5;
-comp_31=`    float turn = atan2(e.y, e.x);
-comp_32=`    float spoke = abs(frac(turn*3.8197186 + 0.5) - 0.5)*0.2617994*far;
-comp_33=`    float grid = max(1 - smoothstep(0.001*w, 0.004*w, circle), (1 - smoothstep(0.001*w, 0.004*w, spoke))*step(0.2, far));
-comp_34=`    ret += float3(0.20, 0.42, 0.36)*grid*0.20*saturate(1.15 - far);
-comp_35=`    // a brass ring of degrees, which the clockwork turns a notch on each beat
-comp_36=`    float tick = abs(frac((turn + q10)*11.4591559 + 0.5) - 0.5)*0.0872665*far;
-comp_37=`    float long_tick = abs(frac((turn + q10)*1.9098593 + 0.5) - 0.5)*0.5235988*far;
-comp_38=`    float rim = min(abs(far - 0.80), abs(far - 0.86));
-comp_39=`    float brass = max(1 - smoothstep(0.001*w, 0.004*w, rim), (1 - smoothstep(0.001*w, 0.003*w, tick))*step(0.835, far)*step(far, 0.86));
-comp_40=`    brass = max(brass, (1 - smoothstep(0.002*w, 0.005*w, long_tick))*step(0.80, far)*step(far, 0.86));
-comp_41=`    ret += float3(0.85, 0.60, 0.25)*brass*(0.40 + 0.25*q1);
-comp_42=`    // each beat strikes a chime: a ring that runs from the sun to the brass rim
-comp_43=`    float struck = saturate(q13/0.42);
-comp_44=`    float chime = 1 - smoothstep(0.002*w, 0.007*w, abs(far - 0.08 - 0.74*struck));
-comp_45=`    ret += float3(1.0, 0.80, 0.45)*chime*0.55*(1 - 0.6*struck)*saturate((1 - struck)*8);
-comp_46=`    ret += stars(p + 7 + float2(q22*0.6366198, 0.4*q17))*0.50*saturate(far*1.5 - 0.6);
-comp_47=`    ret += tex2D(sampler_main, uv).xyz + GetBlur1(uv)*0.40 + GetBlur3(uv)*0.45;
-comp_48=`}
+comp_16=`    float2 screen = e;
+comp_17=`    // the chart lies flat under the orbits. Follow the line of sight down to it
+comp_18=`    float below = max(q23*q18 - e.y*q17, 0.02);
+comp_19=`    float2 v;
+comp_20=`    v.y = e.y*q21/below;
+comp_21=`    float deep = (q21 + v.y*q17)/q23;
+comp_22=`    v.x = e.x*deep;
+comp_23=`    e = float2(v.x*q15 + v.y*q16 + q19, v.y*q15 - v.x*q16 + q20);
+comp_24=`    // lines keep the same thickness on the screen
+comp_25=`    float w = clamp(deep/sqrt(q18), 0.8, 5);
+comp_26=`    float far = length(e);
+comp_27=`    float3 chart = lerp(float3(0.03, 0.13, 0.14), float3(0.004, 0.012, 0.03), saturate(far*0.95));
+comp_28=`    float fine = tex2D(sampler_noise_hq, e*0.45).x;
+comp_29=`    ret = chart*(0.7 + 0.6*fine);
+comp_30=`    // a star chart engraved behind: circles and spokes
+comp_31=`    float circle = abs(frac(far*5 + 0.5) - 0.5)/5;
+comp_32=`    float turn = atan2(e.y, e.x);
+comp_33=`    float spoke = abs(frac(turn*3.8197186 + 0.5) - 0.5)*0.2617994*far;
+comp_34=`    float grid = max(1 - smoothstep(0.001*w, 0.004*w, circle), (1 - smoothstep(0.001*w, 0.004*w, spoke))*step(0.2, far));
+comp_35=`    ret += float3(0.20, 0.42, 0.36)*grid*0.20*saturate(1.15 - far);
+comp_36=`    // a brass ring of degrees spins outside the orbits. Follow the line of sight to its plane
+comp_37=`    float3 side = float3(q4, q5, q6), other = float3(q27, q28, q29);
+comp_38=`    float3 face = cross(side, other);
+comp_39=`    float3 ray = float3(screen/q23, 1);
+comp_40=`    float level = -q19*q16 - q20*q15;
+comp_41=`    float3 sun = float3(-q19*q15 + q20*q16, level*q18, level*q17 + q21);
+comp_42=`    float slant = dot(face, ray);
+comp_43=`    slant = abs(slant) < 0.004 ? 0.004 : slant;
+comp_44=`    float reach = dot(face, sun)/slant;
+comp_45=`    float3 spot = ray*reach - sun;
+comp_46=`    float2 on = float2(dot(spot, side), dot(spot, other));
+comp_47=`    float out1 = length(on);
+comp_48=`    float angle = atan2(on.y, on.x);
+comp_49=`    float thick = clamp(reach/q23/sqrt(abs(slant)), 0.8, 5);
+comp_50=`    float tick = abs(frac((angle + q10)*11.4591559 + 0.5) - 0.5)*0.0872665*out1;
+comp_51=`    float long_tick = abs(frac((angle + q10)*1.9098593 + 0.5) - 0.5)*0.5235988*out1;
+comp_52=`    float rim = min(abs(out1 - 0.80), abs(out1 - 0.86));
+comp_53=`    float brass = max(1 - smoothstep(0.001*thick, 0.004*thick, rim), (1 - smoothstep(0.001*thick, 0.003*thick, tick))*step(0.835, out1)*step(out1, 0.86));
+comp_54=`    brass = max(brass, (1 - smoothstep(0.002*thick, 0.005*thick, long_tick))*step(0.80, out1)*step(out1, 0.86));
+comp_55=`    // thin metal between the rims
+comp_56=`    brass = max(brass, 0.16*step(0.80, out1)*step(out1, 0.86));
+comp_57=`    // it is brighter where it is nearer, and the sun hides what is behind it
+comp_58=`    brass *= step(0, reach)*clamp(1.6 - 0.32*reach, 0.35, 1.3)*(1 - step(sun.z, reach)*step(length(screen - float2(q24, q25)), 0.085*q26));
+comp_59=`    ret += float3(0.95, 0.66, 0.27)*brass*(0.50 + 0.25*q1);
+comp_60=`    // each beat strikes a chime: a ring that runs from the sun to the brass rim
+comp_61=`    float struck = saturate(q13/0.42);
+comp_62=`    float chime = 1 - smoothstep(0.002*w, 0.007*w, abs(far - 0.08 - 0.74*struck));
+comp_63=`    ret += float3(1.0, 0.80, 0.45)*chime*0.55*(1 - 0.6*struck)*saturate((1 - struck)*8);
+comp_64=`    ret += stars(p + 7 + float2(q22*0.6366198, 0.4*q17))*0.50*saturate(far*1.5 - 0.6);
+comp_65=`    ret += tex2D(sampler_main, uv).xyz + GetBlur1(uv)*0.40 + GetBlur3(uv)*0.45;
+comp_66=`}
