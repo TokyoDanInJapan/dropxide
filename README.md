@@ -43,7 +43,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Millennium | Fireworks over a river city: custom waves carry 768 sparks, and each kick sets off a rocket |
 | Negative Space | Cut paper made only from shapes, with no shaders or feedback |
 | Orrery | Planets that grow with their own notes, driven by a spring that moves on one notch at each beat |
-| Rainy Window | Drops that bend the light of a city passing by, drawn with 97 custom shapes |
+| Rainy Window | Drops that change shape, pulse with the sound and bend the light of a city passing by, drawn with 97 custom shapes |
 | Rose Window | Stained glass whose rings turn and open with different notes, with shafts of light |
 | Silk Attractor | 2,048 dots that follow an equation, lit as cloth that the music folds |
 | Slow Star | 3D noise wrapped round a star, with a corona made by feedback |

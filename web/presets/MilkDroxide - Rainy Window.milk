@@ -102,15 +102,37 @@ per_frame_18=traffic = traffic + (0.0030 + 0.0045*middle)*dt;
 per_frame_19=q7 = traffic;
 per_frame_20=kick = gmegabuf(1) + gmegabuf(2) + gmegabuf(3);
 per_frame_21=level = level + (kick - level)*(1 - pow(0.96, dt));
-per_frame_22=beat = above(kick, level*1.65 + 0.001)*above(time, last + 6);
-per_frame_23=last = if(beat, time, last);
-per_frame_24=passing = if(beat, 0.001, passing + 0.0085*dt*above(passing, 0));
-per_frame_25=passing = passing*below(passing, 1);
-per_frame_26=q8 = passing;
-per_frame_27=// rain falls harder with the high notes
-per_frame_28=fall = fall + (0.0012 + 0.0022*high)*dt;
-per_frame_29=q5 = fall;
-per_frame_30=q6 = 1/sqrt(aspectx);
+per_frame_22=// the still drops swell with the kick, the middle notes and the high notes. Each is measured against its
+per_frame_23=// own loudest of late. megabuf(0) to (2) hold the swell, and (10) to (12) the peaks
+per_frame_24=n = 0;
+per_frame_25=loop(3,
+per_frame_26=  from = if(equal(n, 0), 1, if(equal(n, 1), 8, 60)); count = if(equal(n, 0), 3, if(equal(n, 1), 24, 160));
+per_frame_27=  now = 0; i = 0;
+per_frame_28=  loop(count, now = now + gmegabuf(from + i); i = i + 1);
+per_frame_29=  now = now/count;
+per_frame_30=  megabuf(10 + n) = max(max(megabuf(10 + n)*pow(0.985, dt), now), 0.0005);
+per_frame_31=  now = now/megabuf(10 + n);
+per_frame_32=  // mostly what is new in the sound, so that a held note does not keep them large
+per_frame_33=  usual = megabuf(20 + n) + (now - megabuf(20 + n))*(1 - pow(0.95, dt));
+per_frame_34=  megabuf(20 + n) = usual;
+per_frame_35=  now = min(0.25*now + 1.3*max(now - usual, 0), 1);
+per_frame_36=  was = megabuf(n);
+per_frame_37=  megabuf(n) = was + (now - was)*(1 - pow(if(above(now, was), 0.55, 0.90), dt));
+per_frame_38=  n = n + 1);
+per_frame_39=// the outlines of the still drops change slowly, and a little faster with the middle notes
+per_frame_40=melt = melt + dt/60*(0.45 + 0.45*middle);
+per_frame_41=melt = melt - 62.831853*above(melt, 62.831853);
+per_frame_42=q13 = melt;
+per_frame_43=q10 = megabuf(0); q11 = megabuf(1); q12 = megabuf(2);
+per_frame_44=beat = above(kick, level*1.65 + 0.001)*above(time, last + 6);
+per_frame_45=last = if(beat, time, last);
+per_frame_46=passing = if(beat, 0.001, passing + 0.0085*dt*above(passing, 0));
+per_frame_47=passing = passing*below(passing, 1);
+per_frame_48=q8 = passing;
+per_frame_49=// rain falls harder with the high notes
+per_frame_50=fall = fall + (0.0012 + 0.0022*high)*dt;
+per_frame_51=q5 = fall;
+per_frame_52=q6 = 1/sqrt(aspectx);
 comp_1=`// look through wet glass: the pane is misted, and every drop is a small lens
 comp_2=`shader_body
 comp_3=`{
@@ -119,47 +141,65 @@ comp_5=`    float2 bend = 0;
 comp_6=`    float wet = 0;
 comp_7=`    float shine = 0;
 comp_8=`    float tiny = 0;
-comp_9=`    for (int i = 0; i < 3; i++)
-comp_10=`    {
-comp_11=`        float n = i == 0 ? 6 : (i == 1 ? 11 : 19);
-comp_12=`        float2 g = p*float2(n, n*0.5);
-comp_13=`        float col = floor(g.x);
-comp_14=`        float3 c = tex2D(sampler_noise_lq, float2(col*0.0371 + 0.11*i, 0.37 + 0.21*i)).xyz;
-comp_15=`        // the two larger layers run down the glass, and the smallest stays put
-comp_16=`        g.y += c.x*9 - (i < 2 ? q5*n*(0.6 + 0.8*c.y) : 0);
-comp_17=`        float row = floor(g.y);
-comp_18=`        float3 h = tex2D(sampler_noise_lq, float2(col*0.0371 + 0.013, row*0.0293 + 0.17*i)).xyz;
-comp_19=`        float2 f = float2(frac(g.x) - 0.5, frac(g.y) - 0.5);
-comp_20=`        f.x -= (h.x - 0.5)*0.55 + 0.05*sin(uv.y*40 + c.z*9);
-comp_21=`        f.y -= (h.y - 0.5)*0.4;
-comp_22=`        float size = (0.13 + 0.17*h.z)*step(0.32, h.x + 0.2*h.y);
-comp_23=`        float2 e = float2(f.x, f.y*2*(f.y < 0 ? 0.75 : 1.15));
-comp_24=`        float drop = length(e);
-comp_25=`        float full = max(size, 0.001);
-comp_26=`        float in_drop = (1 - smoothstep(full*0.80, full, drop))*step(0.001, size);
-comp_27=`        // a running drop wipes a clear path behind it
-comp_28=`        float path = (i < 2 ? 1 : 0)*smoothstep(full*0.7, full*0.3, abs(f.x))*step(f.y, 0)*smoothstep(-0.5, -0.05, f.y)*step(0.001, size);
-comp_29=`        bend = lerp(bend, -e/max(size, 0.01), in_drop);
-comp_30=`        tiny = lerp(tiny, i == 2 ? 1 : 0, in_drop);
-comp_31=`        wet = max(wet, max(in_drop, path*0.75));
-comp_32=`        shine += in_drop*pow(saturate(1 - length(e/max(size, 0.01) - float2(-0.35, -0.45))*1.9), 2);
-comp_33=`    }
-comp_34=`    // the blurred copies are sharper on a larger screen, so spread the light further by hand
-comp_35=`    float2 s = 0.035*aspect.zw;
-comp_36=`    float3 wide = (GetBlur3(uv + s) + GetBlur3(uv - s) + GetBlur3(uv + s*float2(1, -1)) + GetBlur3(uv + s*float2(-1, 1)))*0.25;
-comp_37=`    // the wet road stretches the lights downwards. uv.y = 0.80 is the kerb
-comp_38=`    float road = smoothstep(0.76, 0.84, uv.y);
-comp_39=`    float ripple = (tex2D(sampler_noise_mq, float2(uv.x*0.4, uv.y*1.4 - time*0.03)).x - 0.5)*0.025;
-comp_40=`    float back = 0.80 - (uv.y - 0.80)*1.2;
-comp_41=`    float3 streak = GetBlur2(float2(uv.x + ripple, back)) + GetBlur2(float2(uv.x - ripple, back - 0.12)) + GetBlur3(float2(uv.x + ripple*0.5, back - 0.26));
-comp_42=`    float3 mist = GetBlur1(uv)*0.22 + GetBlur2(uv)*0.35 + GetBlur3(uv)*0.45 + wide*0.9 + streak*road*0.42 + float3(0.05, 0.06, 0.11)*(0.6 + 0.7*uv.y);
-comp_43=`    // a drop shows the street upside down; a small one bends the light less, and blurs it
-comp_44=`    float2 at = uv + bend*float2(0.09, 0.10)*(1 - 0.4*tiny)*aspect.zw;
-comp_45=`    // it gathers light, so it is never darker than the mist around it
-comp_46=`    float3 clear = mist*0.85 + GetBlur1(at)*1.2 + GetBlur2(at)*0.7 + tex2D(sampler_main, at).xyz*0.35;
-comp_47=`    float rim = dot(bend, bend);
-comp_48=`    ret = lerp(mist, clear + float3(0.05, 0.065, 0.11), wet);
-comp_49=`    // a dark edge, strongest at the top, gives the drop its body
-comp_50=`    ret *= 1 - 0.45*saturate(rim - 0.5)*saturate(0.6 + bend.y);
-comp_51=`    ret += shine*(0.32 + 1.2*GetBlur3(uv));
-comp_52=`}
+comp_9=`    float lit = 0;
+comp_10=`    for (int i = 0; i < 3; i++)
+comp_11=`    {
+comp_12=`        float n = i == 0 ? 6 : (i == 1 ? 11 : 19);
+comp_13=`        float2 g = p*float2(n, n*0.5);
+comp_14=`        float col = floor(g.x);
+comp_15=`        float3 c = tex2D(sampler_noise_lq, float2(col*0.0371 + 0.11*i, 0.37 + 0.21*i)).xyz;
+comp_16=`        // the two larger layers run down the glass, and the smallest stays put
+comp_17=`        g.y += c.x*9 - (i < 2 ? q5*n*(0.6 + 0.8*c.y) : 0);
+comp_18=`        float row = floor(g.y);
+comp_19=`        float3 h = tex2D(sampler_noise_lq, float2(col*0.0371 + 0.013, row*0.0293 + 0.17*i)).xyz;
+comp_20=`        float2 f = float2(frac(g.x) - 0.5, frac(g.y) - 0.5);
+comp_21=`        f.x -= (h.x - 0.5)*(i < 2 ? 0.55 : 0.30) + 0.05*sin(uv.y*40 + c.z*9);
+comp_22=`        f.y -= (h.y - 0.5)*0.4;
+comp_23=`        float size = (0.13 + 0.17*h.z)*step(0.32, h.x + 0.2*h.y);
+comp_24=`        // a still drop swells and shrinks with one part of the sound
+comp_25=`        float beat = i < 2 ? 0 : (c.z*0.5 + h.y*0.5 < 0.42 ? q10 : (c.z*0.5 + h.y*0.5 < 0.56 ? q11 : q12));
+comp_26=`        size *= i < 2 ? 1 : 0.76 + 0.74*beat;
+comp_27=`        size = i < 2 ? size : min(size, 0.32);
+comp_28=`        float2 e = float2(f.x, f.y*2*(f.y < 0 ? 0.75 : 1.15));
+comp_29=`        // a still drop is never quite round: it stretches, leans and bulges, each in its own time
+comp_30=`        if (i > 1)
+comp_31=`        {
+comp_32=`            float own = h.y*6.2831853 + c.x*17;
+comp_33=`            float lean = 0.24*sin(q13*0.7 + own);
+comp_34=`            e = float2(e.x + e.y*lean, e.y - e.x*lean*0.4);
+comp_35=`            float round = atan2(e.y, e.x);
+comp_36=`            float bulge = 0.15*sin(2*round + q13*1.1 + own) + 0.055*sin(3*round - q13*0.9 + own*2);
+comp_37=`            e *= 1 + bulge;
+comp_38=`        }
+comp_39=`        float drop = length(e);
+comp_40=`        float full = max(size, 0.001);
+comp_41=`        float in_drop = (1 - smoothstep(full*0.80, full, drop))*step(0.001, size);
+comp_42=`        // a running drop wipes a clear path behind it
+comp_43=`        float path = (i < 2 ? 1 : 0)*smoothstep(full*0.7, full*0.3, abs(f.x))*step(f.y, 0)*smoothstep(-0.5, -0.05, f.y)*step(0.001, size);
+comp_44=`        bend = lerp(bend, -e/max(size, 0.01), in_drop);
+comp_45=`        tiny = lerp(tiny, i == 2 ? 1 : 0, in_drop);
+comp_46=`        lit = lerp(lit, beat, in_drop);
+comp_47=`        wet = max(wet, max(in_drop, path*0.75));
+comp_48=`        shine += in_drop*pow(saturate(1 - length(e/max(size, 0.01) - float2(-0.35, -0.45))*1.9), 2);
+comp_49=`    }
+comp_50=`    // the blurred copies are sharper on a larger screen, so spread the light further by hand
+comp_51=`    float2 s = 0.035*aspect.zw;
+comp_52=`    float3 wide = (GetBlur3(uv + s) + GetBlur3(uv - s) + GetBlur3(uv + s*float2(1, -1)) + GetBlur3(uv + s*float2(-1, 1)))*0.25;
+comp_53=`    // the wet road stretches the lights downwards. uv.y = 0.80 is the kerb
+comp_54=`    float road = smoothstep(0.76, 0.84, uv.y);
+comp_55=`    float ripple = (tex2D(sampler_noise_mq, float2(uv.x*0.4, uv.y*1.4 - time*0.03)).x - 0.5)*0.025;
+comp_56=`    float back = 0.80 - (uv.y - 0.80)*1.2;
+comp_57=`    float3 streak = GetBlur2(float2(uv.x + ripple, back)) + GetBlur2(float2(uv.x - ripple, back - 0.12)) + GetBlur3(float2(uv.x + ripple*0.5, back - 0.26));
+comp_58=`    float3 mist = GetBlur1(uv)*0.22 + GetBlur2(uv)*0.35 + GetBlur3(uv)*0.45 + wide*0.9 + streak*road*0.42 + float3(0.05, 0.06, 0.11)*(0.6 + 0.7*uv.y);
+comp_59=`    // a drop shows the street upside down; a small one bends the light less, and blurs it
+comp_60=`    float2 at = uv + bend*float2(0.09, 0.10)*(1 - 0.4*tiny)*aspect.zw;
+comp_61=`    // it gathers light, so it is never darker than the mist around it
+comp_62=`    float3 clear = mist*0.85 + GetBlur1(at)*1.2 + GetBlur2(at)*0.7 + tex2D(sampler_main, at).xyz*0.35;
+comp_63=`    float rim = dot(bend, bend);
+comp_64=`    // and it lights up as it swells
+comp_65=`    clear = clear*(1 + 0.7*lit) + float3(0.10, 0.17, 0.26)*lit*(0.25 + 0.75*rim);
+comp_66=`    ret = lerp(mist, clear + float3(0.05, 0.065, 0.11), wet);
+comp_67=`    // a dark edge, strongest at the top, gives the drop its body
+comp_68=`    ret *= 1 - 0.45*saturate(rim - 0.5)*saturate(0.6 + bend.y);
+comp_69=`    ret += shine*(0.32 + 1.2*GetBlur3(uv));
+comp_70=`}
