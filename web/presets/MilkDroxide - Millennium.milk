@@ -272,8 +272,17 @@ per_frame_75=// the wheel turns faster with the music
 per_frame_76=wheel = wheel + dt/60*(0.05 + 0.22*all);
 per_frame_77=wheel = wheel - 6.2831853*above(wheel, 6.2831853);
 per_frame_78=q3 = wheel;
-per_frame_79=q4 = pow(0.940, dt);
-per_frame_80=q8 = time*0.05;
+per_frame_79=// each kick squashes the city, and a spring makes it bounce. A sway runs along the skyline
+per_frame_80=push = push - 0.075*beat;
+per_frame_81=push = (push - 0.030*bounce*dt)*pow(0.93, dt);
+per_frame_82=bounce = min(max(bounce + push*dt, -0.5), 0.5);
+per_frame_83=q22 = bounce;
+per_frame_84=sway = sway + dt/60*(0.7 + 2.2*all);
+per_frame_85=sway = sway - 62.831853*above(sway, 62.831853);
+per_frame_86=q23 = sway;
+per_frame_87=q24 = 0.05 + 0.26*all;
+per_frame_88=q4 = pow(0.940, dt);
+per_frame_89=q8 = time*0.05;
 warp_1=`// sparks leave trails that sink a little as they fade
 warp_2=`shader_body
 warp_3=`{
@@ -301,90 +310,103 @@ comp_17=`    float3 c = max(tex2D(sampler_main, at + d*0.7).xyz, tex2D(sampler_m
 comp_18=`    float3 e = max(tex2D(sampler_main, at + float2(d.x, -d.y)*0.7).xyz, tex2D(sampler_main, at + float2(-d.x, d.y)*0.7).xyz);
 comp_19=`    return max(max(a, b), max(c, e));
 comp_20=`}
-comp_21=`// one row of buildings over the picture. p is the place, with p.y the height above the river bank
-comp_22=`float3 row(float3 below, float2 p, float n, float low, float tall, float seed, float3 wall, float near)
+comp_21=`// how far the city leans to one side at p, more towards the top
+comp_22=`float lean(float2 p)
 comp_23=`{
-comp_24=`    float col = floor(p.x*n + seed);
-comp_25=`    float f = frac(p.x*n + seed);
-comp_26=`    float h = hash(float2(col, seed));
-comp_27=`    float high = low + tall*h*h;
-comp_28=`    // some towers step in near the top
-comp_29=`    high -= step(0.55, hash(float2(col, seed + 3)))*step(0.28, abs(f - 0.5))*0.03;
-comp_30=`    float inside = step(p.y, high)*step(0.03, f)*step(f, 0.97);
-comp_31=`    // windows: the band of each building lights them from the ground up
-comp_32=`    float2 w = float2(f*floor(5 + 3*h), p.y*95);
-comp_33=`    float2 cell = floor(w);
-comp_34=`    float2 g = frac(w);
-comp_35=`    float pane = step(0.25, g.x)*step(g.x, 0.75)*step(0.30, g.y)*step(g.y, 0.75);
-comp_36=`    float r = hash(cell + col*7.1 + seed);
-comp_37=`    float up = p.y/high;
-comp_38=`    float band = loud(floor(hash(float2(col, seed + 9))*11.99));
-comp_39=`    float lit = step(0.72, r)*0.35 + step(0.35, r)*smoothstep(up - 0.05, up + 0.10, band*1.05)*0.9;
-comp_40=`    float3 tint = lerp(float3(1.0, 0.66, 0.30), float3(0.55, 0.78, 1.0), step(0.68, hash(float2(col, seed + 5))));
-comp_41=`    return lerp(below, wall + tint*pane*lit*near, inside);
-comp_42=`}
-comp_43=`shader_body
-comp_44=`{
-comp_45=`    float small = min(aspect.x, aspect.y);
-comp_46=`    float bank = 0.75;
-comp_47=`    // below the bank, the water shows the scene upside down, broken up by ripples
-comp_48=`    float water = step(bank, uv.y);
-comp_49=`    float deep = (uv.y - bank)/(1 - bank);
-comp_50=`    float2 rip = float2(tex2D(sampler_noise_mq, float2(uv.x*0.35, deep*1.6/(0.25 + deep) - q8*0.9)).x - 0.5,
-comp_51=`                        tex2D(sampler_noise_mq, float2(uv.x*0.9 + 0.3, deep*4.0/(0.25 + deep) - q8*1.7)).y - 0.5);
-comp_52=`    float2 at = uv;
-comp_53=`    if (water > 0.5) at = float2(uv.x + (rip.x*0.05 + rip.y*0.035)*(0.15 + deep), bank - (uv.y - bank)*2.2 + rip.y*0.10*(0.1 + deep));
-comp_54=`    float2 p = float2(at.x - 0.5, bank - at.y)*aspect.xy/small;
-comp_55=`    // the night sky, with stars and the glow of the city
-comp_56=`    float up = saturate(1 - at.y/bank);
-comp_57=`    float3 col = lerp(float3(0.060, 0.038, 0.085), float3(0.008, 0.012, 0.040), saturate(up*1.6));
-comp_58=`    float star = hash(floor(p*230));
-comp_59=`    col += step(0.9965, star)*0.35*(0.6 + 0.4*sin(q8*40 + star*900))*saturate(up*3)*(1 - water);
-comp_60=`    // fireworks, and drifting smoke that catches their light
-comp_61=`    float2 unit = small/aspect.xy;
-comp_62=`    float big = saturate(min(texsize.x, texsize.y)/1080);
-comp_63=`    float3 fire = max(tex2D(sampler_main, at).xyz, max(around(at, unit*0.0010)*0.85, around(at, unit*0.0022)*0.38)*(0.4 + 0.6*big));
-comp_64=`    float3 haze = GetBlur2(at)*0.5 + GetBlur3(at);
-comp_65=`    float smoke = tex2D(sampler_noise_mq, p*0.06 + float2(q8*0.10, -q8*0.03)).x*0.6 + tex2D(sampler_noise_mq, p*0.15 + float2(q8*0.16, q8*0.02)).y*0.4;
-comp_66=`    smoke = smoothstep(0.30, 0.75, smoke);
-comp_67=`    col += fire*1.5 + GetBlur1(at)*0.7 + haze*(0.45 + 3.2*smoke) + float3(0.034, 0.028, 0.046)*smoke*saturate(1.3 - up);
-comp_68=`    // the city, from the far towers to the near roofs. The sky behind lights the walls a little
-comp_69=`    float3 sheen = GetBlur3(float2(at.x, at.y - 0.12))*0.22;
-comp_70=`    col = row(col, p, 15, 0.055, 0.17, 3.0, float3(0.030, 0.026, 0.060) + sheen, 0.55);
-comp_71=`    // the great wheel: a rim, spokes, two legs, and 24 cabins lit by the spectrum
-comp_72=`    float2 v = p - float2(-0.30, 0.170);
-comp_73=`    float r = length(v);
-comp_74=`    float a = atan2(v.y, v.x) + q3;
-comp_75=`    float thin = 0.0011 + 0.7*max(texsize.z*aspect.x, texsize.w*aspect.y)/small;
-comp_76=`    float rim = max(1 - abs(r - 0.135)/thin/1.4, 0) + 0.7*max(1 - abs(r - 0.127)/thin, 0);
-comp_77=`    float spoke = frac(a*24/6.2831853) - 0.5;
-comp_78=`    float wire = max(1 - abs(spoke)*6.2831853/24*r/thin, 0)*step(r, 0.128)*0.30;
-comp_79=`    float leg = max(1 - abs(abs(v.x) + v.y*0.42)/thin/2, 0)*step(v.y, 0)*step(-0.17, v.y);
-comp_80=`    col = lerp(col, float3(0.36, 0.42, 0.62) + sheen*3, saturate(rim*0.75 + wire + leg*0.8));
-comp_81=`    float seat = floor(a*24/6.2831853 + 0.5);
-comp_82=`    seat -= 24*floor(seat/24);
-comp_83=`    float sa = (floor(a*24/6.2831853 + 0.5))*6.2831853/24 - q3;
-comp_84=`    float dot1 = length(v - 0.141*float2(cos(sa), sin(sa)));
-comp_85=`    float glow = loud(seat > 11.5 ? 23 - seat : seat);
-comp_86=`    float3 paint = 0.55 + 0.45*cos(6.2831853*(seat/24 + float3(0, 0.33, 0.67)));
-comp_87=`    col += paint*(0.35 + 1.3*glow)*(1 - smoothstep(0.0045, 0.0065, dot1)) + paint*glow*0.35*exp(-dot1*110);
-comp_88=`    col = row(col, p, 9, 0.030, 0.085, 11.0, float3(0.014, 0.012, 0.030) + sheen*0.5, 0.95);
-comp_89=`    // the clock tower, at midnight
-comp_90=`    float2 c = p - float2(0.24, 0);
-comp_91=`    float body = step(abs(c.x), 0.020)*step(c.y, 0.215) + step(abs(c.x), 0.024)*step(abs(c.y - 0.190), 0.022) + step(abs(c.x), (0.275 - c.y)*0.36)*step(0.212, c.y)*step(c.y, 0.275);
-comp_92=`    col = lerp(col, float3(0.034, 0.026, 0.036) + sheen + float3(0.20, 0.12, 0.05)*exp(-max(0.17 - c.y, 0)*22)*step(c.y, 0.215), saturate(body));
-comp_93=`    float2 k = c - float2(0, 0.190);
-comp_94=`    float face = 1 - smoothstep(0.0145, 0.0160, length(k));
-comp_95=`    float hand = step(abs(k.x), 0.0011)*step(0, k.y)*step(k.y, 0.0115);
-comp_96=`    col = lerp(col, float3(1.0, 0.86, 0.55)*(0.85 + 0.3*q10)*(1 - hand*0.9), face);
-comp_97=`    col += float3(1.0, 0.70, 0.35)*exp(-length(k)*70)*0.14;
-comp_98=`    // the river is darker than the scene, and its bank has a row of lamps
-comp_99=`    float3 river = col*float3(0.50, 0.56, 0.66)*(0.95 - 0.45*deep) + float3(0.004, 0.008, 0.020);
-comp_100=`    river += haze*0.10*saturate(rip.y*3 + 0.4);
-comp_101=`    ret = lerp(col, river, water);
-comp_102=`    float lamp = frac(uv.x*aspect.x/small*14) - 0.5;
-comp_103=`    float2 l = float2(lamp/14, (uv.y - bank + 0.008)*aspect.y/small);
-comp_104=`    ret += float3(1.0, 0.62, 0.26)*(0.0000075/(dot(l, l) + 0.0000090))*0.7;
-comp_105=`    ret *= 1 - 0.35*saturate(1 - abs(uv.y - bank)*220);
-comp_106=`    ret = 1 - exp(-ret*1.35);
-comp_107=`}
+comp_24=`    return q24*max(p.y, 0)*(sin(p.x*4.5 + q23) + 0.45*sin(p.x*9 - q23*1.7 + p.y*14));
+comp_25=`}
+comp_26=`// one row of buildings over the picture. p is the place, with p.y the height above the river bank
+comp_27=`float3 row(float3 below, float2 p, float n, float low, float tall, float seed, float3 wall, float near)
+comp_28=`{
+comp_29=`    p.x += lean(p);
+comp_30=`    float col = floor(p.x*n + seed);
+comp_31=`    float f = frac(p.x*n + seed);
+comp_32=`    float h = hash(float2(col, seed));
+comp_33=`    float high = low + tall*h*h;
+comp_34=`    // each building stretches with its own band, and bounces on the kick
+comp_35=`    float band = loud(floor(hash(float2(col, seed + 9))*11.99));
+comp_36=`    p.y /= max(1 + 0.55*band*band + q22*(0.6 + 0.8*hash(float2(col, seed + 7))), 0.5);
+comp_37=`    // some towers step in near the top
+comp_38=`    high -= step(0.55, hash(float2(col, seed + 3)))*step(0.28, abs(f - 0.5))*0.03;
+comp_39=`    float inside = step(p.y, high)*step(0.03, f)*step(f, 0.97);
+comp_40=`    // windows: the band of each building lights them from the ground up
+comp_41=`    float2 w = float2(f*floor(5 + 3*h), p.y*95);
+comp_42=`    float2 cell = floor(w);
+comp_43=`    float2 g = frac(w);
+comp_44=`    float pane = step(0.25, g.x)*step(g.x, 0.75)*step(0.30, g.y)*step(g.y, 0.75);
+comp_45=`    float r = hash(cell + col*7.1 + seed);
+comp_46=`    float up = p.y/high;
+comp_47=`    float lit = step(0.72, r)*0.35 + step(0.35, r)*smoothstep(up - 0.05, up + 0.10, band*1.05)*0.9;
+comp_48=`    float3 tint = lerp(float3(1.0, 0.66, 0.30), float3(0.55, 0.78, 1.0), step(0.68, hash(float2(col, seed + 5))));
+comp_49=`    return lerp(below, wall + tint*pane*lit*near, inside);
+comp_50=`}
+comp_51=`shader_body
+comp_52=`{
+comp_53=`    float small = min(aspect.x, aspect.y);
+comp_54=`    float bank = 0.75;
+comp_55=`    // below the bank, the water shows the scene upside down, broken up by ripples
+comp_56=`    float water = step(bank, uv.y);
+comp_57=`    float deep = (uv.y - bank)/(1 - bank);
+comp_58=`    float2 rip = float2(tex2D(sampler_noise_mq, float2(uv.x*0.35, deep*1.6/(0.25 + deep) - q8*0.9)).x - 0.5,
+comp_59=`                        tex2D(sampler_noise_mq, float2(uv.x*0.9 + 0.3, deep*4.0/(0.25 + deep) - q8*1.7)).y - 0.5);
+comp_60=`    float2 at = uv;
+comp_61=`    if (water > 0.5) at = float2(uv.x + (rip.x*0.05 + rip.y*0.035)*(0.15 + deep), bank - (uv.y - bank)*2.2 + rip.y*0.10*(0.1 + deep));
+comp_62=`    float2 p = float2(at.x - 0.5, bank - at.y)*aspect.xy/small;
+comp_63=`    // the night sky, with stars and the glow of the city
+comp_64=`    float up = saturate(1 - at.y/bank);
+comp_65=`    float3 col = lerp(float3(0.060, 0.038, 0.085), float3(0.008, 0.012, 0.040), saturate(up*1.6));
+comp_66=`    float star = hash(floor(p*230));
+comp_67=`    col += step(0.9965, star)*0.35*(0.6 + 0.4*sin(q8*40 + star*900))*saturate(up*3)*(1 - water);
+comp_68=`    // fireworks, and drifting smoke that catches their light
+comp_69=`    float2 unit = small/aspect.xy;
+comp_70=`    float big = saturate(min(texsize.x, texsize.y)/1080);
+comp_71=`    float3 fire = max(tex2D(sampler_main, at).xyz, max(around(at, unit*0.0010)*0.85, around(at, unit*0.0022)*0.38)*(0.4 + 0.6*big));
+comp_72=`    float3 haze = GetBlur2(at)*0.5 + GetBlur3(at);
+comp_73=`    float smoke = tex2D(sampler_noise_mq, p*0.06 + float2(q8*0.10, -q8*0.03)).x*0.6 + tex2D(sampler_noise_mq, p*0.15 + float2(q8*0.16, q8*0.02)).y*0.4;
+comp_74=`    smoke = smoothstep(0.30, 0.75, smoke);
+comp_75=`    col += fire*1.5 + GetBlur1(at)*0.7 + haze*(0.45 + 3.2*smoke) + float3(0.034, 0.028, 0.046)*smoke*saturate(1.3 - up);
+comp_76=`    // the city, from the far towers to the near roofs. The sky behind lights the walls a little
+comp_77=`    float3 sheen = GetBlur3(float2(at.x, at.y - 0.12))*0.22;
+comp_78=`    col = row(col, p, 15, 0.055, 0.17, 3.0, float3(0.030, 0.026, 0.060) + sheen, 0.55);
+comp_79=`    // the great wheel: a rim, spokes, two legs, and 24 cabins lit by the spectrum
+comp_80=`    float2 v = p - float2(-0.30, 0.170);
+comp_81=`    v.x += lean(p)*0.35;
+comp_82=`    v /= 1 + 0.25*q22;
+comp_83=`    float r = length(v);
+comp_84=`    float a = atan2(v.y, v.x) + q3;
+comp_85=`    float thin = 0.0011 + 0.7*max(texsize.z*aspect.x, texsize.w*aspect.y)/small;
+comp_86=`    float rim = max(1 - abs(r - 0.135)/thin/1.4, 0) + 0.7*max(1 - abs(r - 0.127)/thin, 0);
+comp_87=`    float spoke = frac(a*24/6.2831853) - 0.5;
+comp_88=`    float wire = max(1 - abs(spoke)*6.2831853/24*r/thin, 0)*step(r, 0.128)*0.30;
+comp_89=`    float leg = max(1 - abs(abs(v.x) + v.y*0.42)/thin/2, 0)*step(v.y, 0)*step(-0.17, v.y);
+comp_90=`    col = lerp(col, float3(0.36, 0.42, 0.62) + sheen*3, saturate(rim*0.75 + wire + leg*0.8));
+comp_91=`    float seat = floor(a*24/6.2831853 + 0.5);
+comp_92=`    seat -= 24*floor(seat/24);
+comp_93=`    float sa = (floor(a*24/6.2831853 + 0.5))*6.2831853/24 - q3;
+comp_94=`    float dot1 = length(v - 0.141*float2(cos(sa), sin(sa)));
+comp_95=`    float glow = loud(seat > 11.5 ? 23 - seat : seat);
+comp_96=`    float3 paint = 0.55 + 0.45*cos(6.2831853*(seat/24 + float3(0, 0.33, 0.67)));
+comp_97=`    col += paint*(0.35 + 1.3*glow)*(1 - smoothstep(0.0045, 0.0065, dot1)) + paint*glow*0.35*exp(-dot1*110);
+comp_98=`    col = row(col, p, 9, 0.030, 0.085, 11.0, float3(0.014, 0.012, 0.030) + sheen*0.5, 0.95);
+comp_99=`    // the clock tower, at midnight
+comp_100=`    float2 c = p - float2(0.24, 0);
+comp_101=`    c.x += lean(p)*1.2;
+comp_102=`    c.y /= max(1 + 0.22*q10*q10 + q22, 0.5);
+comp_103=`    c.x *= 1 + 0.5*q22;
+comp_104=`    float body = step(abs(c.x), 0.020)*step(c.y, 0.215) + step(abs(c.x), 0.024)*step(abs(c.y - 0.190), 0.022) + step(abs(c.x), (0.275 - c.y)*0.36)*step(0.212, c.y)*step(c.y, 0.275);
+comp_105=`    col = lerp(col, float3(0.034, 0.026, 0.036) + sheen + float3(0.20, 0.12, 0.05)*exp(-max(0.17 - c.y, 0)*22)*step(c.y, 0.215), saturate(body));
+comp_106=`    float2 k = c - float2(0, 0.190);
+comp_107=`    float face = 1 - smoothstep(0.0145, 0.0160, length(k));
+comp_108=`    float hand = step(abs(k.x), 0.0011)*step(0, k.y)*step(k.y, 0.0115);
+comp_109=`    col = lerp(col, float3(1.0, 0.86, 0.55)*(0.85 + 0.3*q10)*(1 - hand*0.9), face);
+comp_110=`    col += float3(1.0, 0.70, 0.35)*exp(-length(k)*70)*0.14;
+comp_111=`    // the river is darker than the scene, and its bank has a row of lamps
+comp_112=`    float3 river = col*float3(0.50, 0.56, 0.66)*(0.95 - 0.45*deep) + float3(0.004, 0.008, 0.020);
+comp_113=`    river += haze*0.10*saturate(rip.y*3 + 0.4);
+comp_114=`    ret = lerp(col, river, water);
+comp_115=`    float lamp = frac(uv.x*aspect.x/small*14) - 0.5;
+comp_116=`    float2 l = float2(lamp/14, (uv.y - bank + 0.008)*aspect.y/small);
+comp_117=`    ret += float3(1.0, 0.62, 0.26)*(0.0000075/(dot(l, l) + 0.0000090))*0.7;
+comp_118=`    ret *= 1 - 0.35*saturate(1 - abs(uv.y - bank)*220);
+comp_119=`    ret = 1 - exp(-ret*1.35);
+comp_120=`}
