@@ -42,7 +42,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Midnight Drive | A composite shader that traces a road of tiles in 3D. The spectrum lights them, raises them and lowers them |
 | Millennium | Fireworks over a river city that bounces and sways: custom waves carry 768 sparks, and each kick sets off a rocket |
 | Negative Space | Cut paper made only from shapes, with no shaders or feedback |
-| Orrery | Planets that grow with their own notes, driven by a spring that moves on one notch at each beat |
+| Orrery | Planets on rings that spin on every axis like a gyroscope, each with its own notes, seen by a camera that circles them. A spring moves the planets on at each beat |
 | Rainy Window | Drops that change shape, pulse with the sound and bend the light of a city passing by, drawn with 97 custom shapes |
 | Rose Window | A flight along a tunnel of stained glass, whose rings turn and open with different notes |
 | Silk Attractor | 2,048 dots that follow an equation, lit as cloth that tumbles in 3D while the music wrings and ripples it |
