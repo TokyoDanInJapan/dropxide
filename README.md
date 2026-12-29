@@ -44,7 +44,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Negative Space | Cut paper made only from shapes, with no shaders or feedback |
 | Orrery | Planets that grow with their own notes, driven by a spring that moves on one notch at each beat |
 | Rainy Window | Drops that change shape, pulse with the sound and bend the light of a city passing by, drawn with 97 custom shapes |
-| Rose Window | Stained glass whose rings turn and open with different notes, with shafts of light |
+| Rose Window | A flight along a tunnel of stained glass, whose rings turn and open with different notes |
 | Silk Attractor | 2,048 dots that follow an equation, lit as cloth that the music folds |
 | Slow Star | 3D noise wrapped round a star, with a corona made by feedback |
 | Tide Pool | Patterns that grow from blurred copies of the picture |
