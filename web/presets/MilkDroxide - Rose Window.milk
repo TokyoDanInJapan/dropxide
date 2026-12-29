@@ -39,7 +39,7 @@ per_frame_18=  was = megabuf(n);
 per_frame_19=  was = was + (now - was)*(1 - pow(if(above(now, was), 0.80, 0.95), dt));
 per_frame_20=  megabuf(n) = was;
 per_frame_21=  // a ring turns faster while its notes sound, each the other way to its neighbour
-per_frame_22=  megabuf(10 + n) = megabuf(10 + n) + dt/60*(0.03 + 1.0*was)*if(n % 2, -1, 1);
+per_frame_22=  megabuf(10 + n) = megabuf(10 + n) + dt/60*(0.03 + 0.45*was)*if(n % 2, -1, 1);
 per_frame_23=  n = n + 1);
 per_frame_24=peak = max(peak, top);
 per_frame_25=q10 = megabuf(0); q11 = megabuf(1); q12 = megabuf(2); q13 = megabuf(3);
@@ -63,7 +63,7 @@ per_frame_42=q14 = swell;
 per_frame_43=q5 = time*0.05;
 per_frame_44=// we fly faster with the music, and each kick pushes us on. The pattern of rings repeats after 60 sets
 per_frame_45=all = (megabuf(0) + megabuf(1) + megabuf(2) + megabuf(3))/4;
-per_frame_46=fly = fly + dt/60*(0.18 + 0.32*all + 0.40*swell);
+per_frame_46=fly = fly + dt/60*(0.13 + 0.20*all + 0.18*swell);
 per_frame_47=fly = fly - 60*above(fly, 60);
 per_frame_48=q15 = fly;
 per_frame_49=// the glass keeps a little of the last frame, which softens its movement
@@ -86,7 +86,7 @@ warp_9=`{
 warp_10=`    float3 pick = tex2D(sampler_noise_lq, seed + rand_preset.xy).xyz;
 warp_11=`    float3 ruby = float3(1.0, 0.07, 0.10), cobalt = float3(0.05, 0.16, 1.0), amber = float3(1.0, 0.62, 0.08), leaf = float3(0.06, 0.75, 0.32);
 warp_12=`    float3 tint = i < 0.5 ? amber : (i < 1.5 ? lerp(ruby, amber, step(0.62, pick.x)) : (i < 2.5 ? lerp(cobalt, leaf, step(0.66, pick.y)) : lerp(ruby, cobalt, step(0.5, pick.z))));
-warp_13=`    float3 back = (i > 0.5 && i < 1.5) || i > 2.5 ? cobalt*0.50 : ruby*0.50;
+warp_13=`    float3 back = (i > 0.5 && i < 1.5) || i > 2.5 ? cobalt*0.50 : float3(0.309, 0.050, 0.210);
 warp_14=`    return pane < 0 ? tint : back;
 warp_15=`}
 warp_16=`shader_body

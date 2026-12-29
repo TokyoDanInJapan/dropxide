@@ -9,8 +9,8 @@ nWaveMode=7
 bAdditiveWaves=1
 bWaveThick=1
 fWaveAlpha=0.700
-fWaveScale=1.600
-fWaveSmoothing=0.800
+fWaveScale=1.000
+fWaveSmoothing=0.900
 fWaveParam=0.300
 zoom=1.006
 warp=0.900
@@ -19,14 +19,14 @@ shapecode_0_additive=1
 shapecode_0_border_a=0.000
 shapecode_0_num_inst=6
 shapecode_0_sides=5
-shapecode_0_a=0.6
+shapecode_0_a=1.0
 shapecode_0_a2=0.0
 shape_0_per_frame1=// six coloured stars feed the mirrors. They swell in turn with the low, middle and high notes
 shape_0_per_frame2=x = 0.5 + 0.27*sin(time*0.37 + instance*2.1)*(0.5 + 0.1*instance);
 shape_0_per_frame3=y = 0.5 + 0.21*cos(time*0.29 + instance*1.3);
 shape_0_per_frame4=ang = time*0.4 + instance;
 shape_0_per_frame5=kind = instance % 3;
-shape_0_per_frame6=rad = 0.025 + 0.045*if(equal(kind, 0), q6, if(equal(kind, 1), q7, q8));
+shape_0_per_frame6=rad = 0.040 + 0.045*if(equal(kind, 0), q6, if(equal(kind, 1), q7, q8));
 shape_0_per_frame7=r = 0.5 + 0.5*sin(time*0.3 + instance*2.1); g = 0.5 + 0.5*sin(time*0.3 + instance*2.1 + 2.1); b = 0.5 + 0.5*sin(time*0.3 + instance*2.1 + 4.2);
 shape_0_per_frame8=r2 = b; g2 = r; b2 = g;
 per_frame_1=// a beat is mid well above its recent level
@@ -57,12 +57,12 @@ per_frame_25=mix = if(fresh, 0, min(mix + 0.012*dt, 1));
 per_frame_26=q1 = 3 + (stage % 4);
 per_frame_27=q4 = 3 + ((stage + 3) % 4);
 per_frame_28=q5 = mix*mix*(3 - 2*mix);
-per_frame_29=turn = turn + (0.003 + 0.022*swell)*dt;
+per_frame_29=turn = turn + (0.003 + 0.012*swell)*dt;
 per_frame_30=turn = turn - 62.831853*above(turn, 62.831853);
 per_frame_31=q2 = turn;
 per_frame_32=q3 = swell;
 per_frame_33=q9 = pow(0.982, dt);
-per_frame_34=wave_a = min(0.7*(1 - q9)/0.018, 1);
+per_frame_34=wave_a = min(0.10*(1 - q9)/0.018, 1);
 warp_1=`shader_body
 warp_2=`{
 warp_3=`    ret = tex2D(sampler_main, uv).xyz*q9;

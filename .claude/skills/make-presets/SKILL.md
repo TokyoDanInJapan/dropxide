@@ -55,7 +55,7 @@ Start each preset with a short comment that says how it works.
 - **Write original work.** Do not copy or adapt code from other presets or from websites. The project has a BSD licence, and most presets have no licence.
 - **Use only what MilkDrop 2 has:** `ps_3_0` HLSL and NSEEL2 equations. `review` must print no warnings. Keep shader loops short, because `ps_3_0` allows few instructions.
 - **Name each file** `MilkDroxide - <Name>.txt`.
-- **Do not flash.** Viewers may have photosensitive epilepsy. A beat can light part of the picture, but never all of it. Keep `step` below about 0.05 and `flash` below about 0.15. Avoid regular, high-contrast stripes that move across much of the screen. These limits come from judgement. They do not prove that a preset is safe.
+- **Do not flash.** Viewers may have photosensitive epilepsy. A beat can light part of the picture, but never all of it. Keep `step` below about 0.05 and `flash` below about 0.15. Then follow the `check-flashing` skill, which measures flashing by the web accessibility guidelines. Avoid regular, high-contrast stripes that move across much of the screen. These limits come from judgement. They do not prove that a preset is safe.
 - **Let the music move things**, as well as change their brightness. Vary what triggers them: bass beats, mid notes, high notes, the waveform or the spectrum.
 - **Show something in silence**, and never fade to black, fill with white or freeze.
 - **Check small, large and tall screens:** 480x270, 1920x1080 and 360x640. At 1920x1080, aim for less than 8 ms a frame on a desktop GPU.

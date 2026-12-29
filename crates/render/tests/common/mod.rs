@@ -30,6 +30,8 @@ pub struct Offscreen {
     analyser: Analyser,
     time: f64,
     silent: bool,
+    /// How many times faster than usual the test sound plays.
+    pub tempo: f64,
 }
 
 impl Offscreen {
@@ -51,6 +53,7 @@ impl Offscreen {
             analyser: Analyser::default(),
             time: 0.0,
             silent,
+            tempo: 1.0,
         }
     }
 
@@ -103,7 +106,8 @@ impl Offscreen {
             let wave = if self.silent {
                 [[0.0; WAVE_SAMPLES]; 2]
             } else {
-                test_signal(self.time)
+                // a faster beat is the same sound with less time between the beats
+                test_signal(self.time * self.tempo)
             };
             let sound = self.analyser.update(wave, FPS);
             self.engine.advance(&sound, 1.0 / FPS, FPS);

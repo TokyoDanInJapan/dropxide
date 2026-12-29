@@ -50,7 +50,7 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 | Slow Star | 3D noise wrapped round a star that changes shape, with flares made from the live sound wave and a corona made by feedback |
 | Tide Pool | A reef that grows from blurred copies of the picture, under a tide with rings and foam |
 
-To make more, use the `make-presets` skill in `.claude/skills` with Claude Code. Its instructions and tools also work by hand.
+To make more, use the `make-presets` skill in `.claude/skills` with Claude Code. The `check-flashing` skill measures how much presets flash, and helps to calm them. Their instructions and tools also work by hand.
 
 ### Frame rate
 
@@ -154,9 +154,10 @@ scripts/check-equations.sh presets/*.milk   # after build-web.sh
 cargo run --release -p milkdroxide-core --example shaders -- presets/*.milk
 cargo run --release -p milkdroxide-render --example snapshot -- out 300 640x480 web/presets/*.milk
 cargo run --release -p milkdroxide-render --example review -- out 480x270 web/presets/*.milk
+cargo run --release -p milkdroxide-render --example flashes -- 640x360 web/presets/*.milk
 ```
 
-GitHub runs these checks on every push and pull request, except `shaders`, `snapshot`, `review` and `transitions`. It has no graphics card, so it draws the pixels in software.
+GitHub runs these checks on every push and pull request, except `shaders`, `snapshot`, `review`, `flashes` and `transitions`. It has no graphics card, so it draws the pixels in software.
 
 `check-web.mjs` needs a Chromium with software WebGPU. Playwright's build works. Set `CHROME` to its path.
 
@@ -168,7 +169,9 @@ GitHub runs these checks on every push and pull request, except `shaders`, `snap
 
 `review` draws each preset at several moments, with sound and in silence. It also measures how much the picture flashes and moves.
 
-`transitions` draws six moments of each way that one preset can replace another, and counts the flashes during the change by the rules of the web accessibility guidelines (WCAG). Run it with no arguments to see how to use it.
+`flashes` measures how much of the picture flashes at the same time, with the test sound and with a much faster beat. The web accessibility guidelines (WCAG) allow 25%. Keep the columns `light`, `red` and `strict` below that. A result below the limit does not prove that a preset is safe.
+
+`transitions` draws six moments of each way that one preset can replace another, and counts the flashes during the change by WCAG's rules. Run it with no arguments to see how to use it.
 
 `snapshot` writes one PNG per preset. Put `--enhanced` first to use Enhanced mode, or `--enhanced=1` for its lines and motion without the extra resolution. Put `--glow` before that to add glow. Sound, time and random numbers are the same on every run, so you can compare pictures between versions.
 
