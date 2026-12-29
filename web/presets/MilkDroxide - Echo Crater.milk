@@ -76,61 +76,70 @@ warp_17=`    ret = uv_orig.y < 0.03 ? fresh*0.5 : (from < 0.03 ? fresh : old);
 warp_18=`}
 comp_1=`// draw the map as a crater seen from above and to one side. g is a place on the ground, where
 comp_2=`// the rim is 1 from the middle. A sound stands lower as it travels out
-comp_3=`float3 ground(float2 g)
-comp_4=`{
-comp_5=`    float far = (length(g) - 0.10)/0.90;
-comp_6=`    float turn = atan2(g.y, g.x) + q3;
-comp_7=`    float h = tex2Dlod(sampler_main, float4(turn*0.1591549, 0.03 + 0.97*saturate(far), 0, 0)).x;
-comp_8=`    return float3(h*(1 - 0.6*saturate(far))*saturate(far*10 + 0.15)*saturate((1 - far)*6), far, turn);
-comp_9=`}
-comp_10=`shader_body
-comp_11=`{
-comp_12=`    float2 p = (uv - float2(0.5, 0.56))*aspect.xy/min(aspect.x, aspect.y);
-comp_13=`    // on a tall screen the crater runs a little past the sides, to stay large
-comp_14=`    p /= min(0.84, 0.30 + 0.29*aspect.x/min(aspect.x, aspect.y));
-comp_15=`    // follow the line of sight down from the height of the tallest peak to the floor.
-comp_16=`    // s is how far towards the viewer the place is
-comp_17=`    float tall = q5*0.95;
-comp_18=`    float s0 = (p.y + tall)/q4;
-comp_19=`    float s1 = p.y/q4;
-comp_20=`    float before = s0;
-comp_21=`    float s = s0;
-comp_22=`    for (int i = 0; i < 44; i++)
-comp_23=`    {
-comp_24=`        s = s0 + (s1 - s0)*(i + 1)/44.0;
-comp_25=`        if (ground(float2(p.x, s)).x*tall >= s*q4 - p.y) break;
-comp_26=`        before = s;
-comp_27=`    }
-comp_28=`    for (int j = 0; j < 4; j++)
-comp_29=`    {
-comp_30=`        float between = (before + s)*0.5;
-comp_31=`        if (ground(float2(p.x, between)).x*tall >= between*q4 - p.y) s = between; else before = between;
-comp_32=`    }
-comp_33=`    float2 g = float2(p.x, s);
-comp_34=`    float3 here = ground(g);
-comp_35=`    float h = here.x;
-comp_36=`    float far = here.y;
-comp_37=`    // light the slopes from the upper left
-comp_38=`    float e = 0.014;
-comp_39=`    float3 n = normalize(float3((h - ground(g + float2(e, 0)).x)*0.42, e, (h - ground(g + float2(0, e)).x)*0.42));
-comp_40=`    float lit = saturate(dot(n, normalize(float3(-0.45, 0.60, -0.35))));
-comp_41=`    float gloss = pow(saturate(dot(n, normalize(float3(-0.25, 0.80, 0.35)))), 30);
-comp_42=`    // the floor is blue, and each peak takes the colour of its note
-comp_43=`    float u = abs(sin(here.z));
-comp_44=`    float hue = 5.0*u + q6;
-comp_45=`    float3 note = 0.5 + 0.5*cos(hue - float3(0, 2.1, 4.2));
-comp_46=`    float glow = saturate(sqrt(h)*1.3);
-comp_47=`    float3 rock = lerp(float3(0.06, 0.13, 0.38), float3(0.13, 0.08, 0.42), saturate(far));
-comp_48=`    float3 c = lerp(rock, note, glow)*(0.35 + 1.3*lit + 0.9*glow) + gloss*(0.30 + 0.7*glow);
-comp_49=`    // rings on the floor travel outwards with the sound, and ride over the peaks
-comp_50=`    float line0 = 1 - smoothstep(0.10, 0.22, abs(frac(far*26 - q12) - 0.5)*2);
-comp_51=`    c += (float3(0.16, 0.30, 0.80) + note*glow*1.3)*line0*(0.35 + 0.65*lit);
-comp_52=`    c *= saturate(1.15 - far)*saturate(far*8 + 0.3);
-comp_53=`    // a vent glows in the middle, brighter with the low notes
-comp_54=`    c += float3(1.0, 0.42, 0.12)*exp(-max(far, -0.2)*9)*(0.30 + 0.55*q10);
-comp_55=`    // a night sky behind
-comp_56=`    float edge = saturate((1.12 - far)*7)*step(far, 1.2);
-comp_57=`    float star = tex2D(sampler_noise_lq, uv*aspect.xy*1.3).x;
-comp_58=`    float3 sky = float3(0.02, 0.03, 0.08)*(1 - uv.y) + pow(saturate(star - 0.02), 60)*0.8*saturate(0.6 - uv.y);
-comp_59=`    ret = lerp(sky, c, edge);
-comp_60=`}
+comp_3=`// small round stars, one or none to a cell. p is 1 across the longer side of the screen
+comp_4=`float stars(float2 p)
+comp_5=`{
+comp_6=`    float2 cell = floor(p*46);
+comp_7=`    float3 h = frac(sin(float3(dot(cell, float2(12.9898, 78.233)), dot(cell, float2(39.346, 11.135)), dot(cell, float2(73.156, 52.235))))*43758.5453);
+comp_8=`    float2 d = (frac(p*46) - 0.2 - 0.6*h.xy)/46;
+comp_9=`    float bright = saturate((h.z - 0.80)*5);
+comp_10=`    float size = max(0.00055 + 0.00045*bright*bright, 0.75*max(texsize.z*aspect.x, texsize.w*aspect.y));
+comp_11=`    return exp(-dot(d, d)/(size*size))*step(0.80, h.z)*(0.30 + 0.70*bright*bright);
+comp_12=`}
+comp_13=`float3 ground(float2 g)
+comp_14=`{
+comp_15=`    float far = (length(g) - 0.10)/0.90;
+comp_16=`    float turn = atan2(g.y, g.x) + q3;
+comp_17=`    float h = tex2Dlod(sampler_main, float4(turn*0.1591549, 0.03 + 0.97*saturate(far), 0, 0)).x;
+comp_18=`    return float3(h*(1 - 0.6*saturate(far))*saturate(far*10 + 0.15)*saturate((1 - far)*6), far, turn);
+comp_19=`}
+comp_20=`shader_body
+comp_21=`{
+comp_22=`    float2 p = (uv - float2(0.5, 0.56))*aspect.xy/min(aspect.x, aspect.y);
+comp_23=`    // on a tall screen the crater runs a little past the sides, to stay large
+comp_24=`    p /= min(0.84, 0.30 + 0.29*aspect.x/min(aspect.x, aspect.y));
+comp_25=`    // follow the line of sight down from the height of the tallest peak to the floor.
+comp_26=`    // s is how far towards the viewer the place is
+comp_27=`    float tall = q5*0.95;
+comp_28=`    float s0 = (p.y + tall)/q4;
+comp_29=`    float s1 = p.y/q4;
+comp_30=`    float before = s0;
+comp_31=`    float s = s0;
+comp_32=`    for (int i = 0; i < 44; i++)
+comp_33=`    {
+comp_34=`        s = s0 + (s1 - s0)*(i + 1)/44.0;
+comp_35=`        if (ground(float2(p.x, s)).x*tall >= s*q4 - p.y) break;
+comp_36=`        before = s;
+comp_37=`    }
+comp_38=`    for (int j = 0; j < 4; j++)
+comp_39=`    {
+comp_40=`        float between = (before + s)*0.5;
+comp_41=`        if (ground(float2(p.x, between)).x*tall >= between*q4 - p.y) s = between; else before = between;
+comp_42=`    }
+comp_43=`    float2 g = float2(p.x, s);
+comp_44=`    float3 here = ground(g);
+comp_45=`    float h = here.x;
+comp_46=`    float far = here.y;
+comp_47=`    // light the slopes from the upper left
+comp_48=`    float e = 0.014;
+comp_49=`    float3 n = normalize(float3((h - ground(g + float2(e, 0)).x)*0.42, e, (h - ground(g + float2(0, e)).x)*0.42));
+comp_50=`    float lit = saturate(dot(n, normalize(float3(-0.45, 0.60, -0.35))));
+comp_51=`    float gloss = pow(saturate(dot(n, normalize(float3(-0.25, 0.80, 0.35)))), 30);
+comp_52=`    // the floor is blue, and each peak takes the colour of its note
+comp_53=`    float u = abs(sin(here.z));
+comp_54=`    float hue = 5.0*u + q6;
+comp_55=`    float3 note = 0.5 + 0.5*cos(hue - float3(0, 2.1, 4.2));
+comp_56=`    float glow = saturate(sqrt(h)*1.3);
+comp_57=`    float3 rock = lerp(float3(0.06, 0.13, 0.38), float3(0.13, 0.08, 0.42), saturate(far));
+comp_58=`    float3 c = lerp(rock, note, glow)*(0.35 + 1.3*lit + 0.9*glow) + gloss*(0.30 + 0.7*glow);
+comp_59=`    // rings on the floor travel outwards with the sound, and ride over the peaks
+comp_60=`    float line0 = 1 - smoothstep(0.10, 0.22, abs(frac(far*26 - q12) - 0.5)*2);
+comp_61=`    c += (float3(0.16, 0.30, 0.80) + note*glow*1.3)*line0*(0.35 + 0.65*lit);
+comp_62=`    c *= saturate(1.15 - far)*saturate(far*8 + 0.3);
+comp_63=`    // a vent glows in the middle, brighter with the low notes
+comp_64=`    c += float3(1.0, 0.42, 0.12)*exp(-max(far, -0.2)*9)*(0.30 + 0.55*q10);
+comp_65=`    // a night sky behind
+comp_66=`    float edge = saturate((1.12 - far)*7)*step(far, 1.2);
+comp_67=`    float3 sky = float3(0.02, 0.03, 0.08)*(1 - uv.y) + stars(uv*aspect.xy + 5)*0.8*saturate(0.6 - uv.y);
+comp_68=`    ret = lerp(sky, c, edge);
+comp_69=`}

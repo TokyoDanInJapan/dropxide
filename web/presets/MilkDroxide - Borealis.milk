@@ -85,60 +85,69 @@ warp_20=`    ret = lerp(tex2D(sampler_main, uv).xyz*0.985, saturate(light), 0.08
 warp_21=`}
 comp_1=`// a lake reflects the sky and the land, and hue_shader tints the corners
 comp_2=`// join the recorded columns with straight slopes, which noise then roughens
-comp_3=`float land(float x, float4 a, float4 b, float4 c)
-comp_4=`{
-comp_5=`    float4 i = saturate(1 - abs(x - float4(0, 1, 2, 3)));
-comp_6=`    float4 j = saturate(1 - abs(x - float4(4, 5, 6, 7)));
-comp_7=`    float4 k = saturate(1 - abs(x - float4(8, 9, 10, 11)));
-comp_8=`    return dot(i, a) + dot(j, b) + dot(k, c);
-comp_9=`}
-comp_10=`shader_body
-comp_11=`{
-comp_12=`    float shore = 0.74;
-comp_13=`    float below = step(shore, uv.y);
-comp_14=`    float deep = max(uv.y - shore, 0);
-comp_15=`    // waves shrink towards the far shore; bass makes swells, high notes make ripples
-comp_16=`    float far = 1/(deep + 0.035);
-comp_17=`    float2 water = float2((uv.x - 0.5)*far*aspect.x, far);
-comp_18=`    float bend = tex2D(sampler_noise_mq, water*0.018 + float2(0, q8*0.012)).x - 0.5;
-comp_19=`    float swell = sin(far*1.5 + q8*2.4 + bend*9 + water.x*0.25);
-comp_20=`    float chop = tex2D(sampler_noise_mq, float2(water.x*0.05, far*0.11 + q8*0.05)).y - 0.5;
-comp_21=`    float wave = (swell*(0.15 + 0.55*q1) + chop*(0.6 + 1.6*q3))*smoothstep(0.0, 0.05, deep);
-comp_22=`    float2 at = uv;
-comp_23=`    at.y = lerp(uv.y, shore - deep*1.9 - wave*(0.008 + deep*0.16), below);
-comp_24=`    at.x += below*(chop*0.10 + wave*0.02)*(0.1 + deep*4);
-comp_25=`    float3 sky = tex2D(sampler_fc_main, at).xyz*1.5 + GetBlur2(at)*0.8;
-comp_26=`    float2 cell = floor(at*texsize.xy/3);
-comp_27=`    float star = frac(sin(dot(cell, float2(12.9898, 78.233)))*43758.5453);
-comp_28=`    sky += smoothstep(0.9975, 1.0, star)*(0.5 + 0.5*sin(time*3 + star*9000))*saturate(1 - lum(sky)*2);
-comp_29=`    sky += float3(0.006, 0.012, 0.035)*(1.5 - at.y);
-comp_30=`    // the newest land enters on the right
-comp_31=`    float back = (1 - at.x)*8*aspect.x;
-comp_32=`    float x = 10 + q4 - back;
-comp_33=`    float rough = tex2D(sampler_noise_mq, float2((q6 - back)*0.045, 0.7)).x - 0.5;
-comp_34=`    float crag = tex2D(sampler_noise_hq, float2((q6 - back)*0.05, 0.2)).y - 0.5;
-comp_35=`    float fine = tex2D(sampler_noise_mq, float2((q6 - back)*0.11, 0.35)).x + 0.5*tex2D(sampler_noise_lq, float2((q6 - back)*0.07, 0.6)).x - 0.75;
-comp_36=`    float peak = land(x, float4(q9, q10, q11, q12), float4(q13, q14, q15, q16), float4(q17, q18, q19, q20));
-comp_37=`    float ridge = shore - 0.035 - peak*(0.20 + 0.16*rough + 0.13*crag) - 0.03*rough - 0.02*crag - fine*(0.008 + 0.045*peak);
-comp_38=`    float3 glow = GetBlur3(float2(at.x, ridge - 0.12));
-comp_39=`    float under = at.y - ridge;
-comp_40=`    // gullies run down from the ridge, and snow lies between them near the top
-comp_41=`    float2 face = float2((q6 - back)*0.12 + under*0.5, under*0.9);
-comp_42=`    float gully = 0.6*tex2D(sampler_noise_mq, face).z + 0.4*tex2D(sampler_noise_lq, face).y;
-comp_43=`    float snow = smoothstep(0.42, 0.58, gully + 0.22 - under/(0.04 + 0.35*peak))*smoothstep(0.1, 0.45, peak);
-comp_44=`    float3 rock = float3(0.014, 0.022, 0.050)*(0.6 + gully) + glow*(0.10 + 0.12*gully) + snow*(glow*0.65 + float3(0.05, 0.065, 0.10));
-comp_45=`    float edge = 1.5*texsize.w;
-comp_46=`    ret = lerp(sky, rock, smoothstep(0, edge, under));
-comp_47=`    back = (1 - at.x)*7*aspect.x;
-comp_48=`    x = 10 + q5 - back;
-comp_49=`    rough = tex2D(sampler_noise_mq, float2((q7 - back)*0.07, 0.4)).x - 0.5;
-comp_50=`    peak = land(x, float4(q21, q22, q23, q24), float4(q25, q26, q27, q28), float4(q29, q30, q31, q32));
-comp_51=`    ridge = shore - 0.012 - peak*(0.075 + 0.09*rough) - 0.02*rough;
-comp_52=`    ridge -= 0.012*(tex2D(sampler_noise_mq, float2((q7 - back)*0.17, 0.8)).x - 0.5);
-comp_53=`    ret = lerp(ret, float3(0.003, 0.006, 0.012) + glow*0.03, smoothstep(0, edge, at.y - ridge));
-comp_54=`    // crests catch the light of the curtains
-comp_55=`    ret *= lerp(1, float3(0.45, 0.55, 0.65), below);
-comp_56=`    float crest = saturate(wave - 0.15);
-comp_57=`    ret += below*crest*crest*(GetBlur3(float2(uv.x, 0.45))*0.5 + float3(0.01, 0.02, 0.03));
-comp_58=`    ret *= 0.75 + 0.35*hue_shader;
-comp_59=`}
+comp_3=`// small round stars, one or none to a cell. p is 1 across the longer side of the screen
+comp_4=`float stars(float2 p)
+comp_5=`{
+comp_6=`    float2 cell = floor(p*46);
+comp_7=`    float3 h = frac(sin(float3(dot(cell, float2(12.9898, 78.233)), dot(cell, float2(39.346, 11.135)), dot(cell, float2(73.156, 52.235))))*43758.5453);
+comp_8=`    float2 d = (frac(p*46) - 0.2 - 0.6*h.xy)/46;
+comp_9=`    float bright = saturate((h.z - 0.80)*5);
+comp_10=`    float size = max(0.00055 + 0.00045*bright*bright, 0.75*max(texsize.z*aspect.x, texsize.w*aspect.y));
+comp_11=`    return exp(-dot(d, d)/(size*size))*step(0.80, h.z)*(0.30 + 0.70*bright*bright);
+comp_12=`}
+comp_13=`float land(float x, float4 a, float4 b, float4 c)
+comp_14=`{
+comp_15=`    float4 i = saturate(1 - abs(x - float4(0, 1, 2, 3)));
+comp_16=`    float4 j = saturate(1 - abs(x - float4(4, 5, 6, 7)));
+comp_17=`    float4 k = saturate(1 - abs(x - float4(8, 9, 10, 11)));
+comp_18=`    return dot(i, a) + dot(j, b) + dot(k, c);
+comp_19=`}
+comp_20=`shader_body
+comp_21=`{
+comp_22=`    float shore = 0.74;
+comp_23=`    float below = step(shore, uv.y);
+comp_24=`    float deep = max(uv.y - shore, 0);
+comp_25=`    // waves shrink towards the far shore; bass makes swells, high notes make ripples
+comp_26=`    float far = 1/(deep + 0.035);
+comp_27=`    float2 water = float2((uv.x - 0.5)*far*aspect.x, far);
+comp_28=`    float bend = tex2D(sampler_noise_mq, water*0.018 + float2(0, q8*0.012)).x - 0.5;
+comp_29=`    float swell = sin(far*1.5 + q8*2.4 + bend*9 + water.x*0.25);
+comp_30=`    float chop = tex2D(sampler_noise_mq, float2(water.x*0.05, far*0.11 + q8*0.05)).y - 0.5;
+comp_31=`    float wave = (swell*(0.15 + 0.55*q1) + chop*(0.6 + 1.6*q3))*smoothstep(0.0, 0.05, deep);
+comp_32=`    float2 at = uv;
+comp_33=`    at.y = lerp(uv.y, shore - deep*1.9 - wave*(0.008 + deep*0.16), below);
+comp_34=`    at.x += below*(chop*0.10 + wave*0.02)*(0.1 + deep*4);
+comp_35=`    float3 sky = tex2D(sampler_fc_main, at).xyz*1.5 + GetBlur2(at)*0.8;
+comp_36=`    float2 place = at*aspect.xy + 11;
+comp_37=`    sky += stars(place)*(0.65 + 0.35*sin(time*3 + floor(place.x*46)*2.4 + floor(place.y*46)*4.1))*saturate(1 - lum(sky)*2);
+comp_38=`    sky += float3(0.006, 0.012, 0.035)*(1.5 - at.y);
+comp_39=`    // the newest land enters on the right
+comp_40=`    float back = (1 - at.x)*8*aspect.x;
+comp_41=`    float x = 10 + q4 - back;
+comp_42=`    float rough = tex2D(sampler_noise_mq, float2((q6 - back)*0.045, 0.7)).x - 0.5;
+comp_43=`    float crag = tex2D(sampler_noise_hq, float2((q6 - back)*0.05, 0.2)).y - 0.5;
+comp_44=`    float fine = tex2D(sampler_noise_mq, float2((q6 - back)*0.11, 0.35)).x + 0.5*tex2D(sampler_noise_lq, float2((q6 - back)*0.07, 0.6)).x - 0.75;
+comp_45=`    float peak = land(x, float4(q9, q10, q11, q12), float4(q13, q14, q15, q16), float4(q17, q18, q19, q20));
+comp_46=`    float ridge = shore - 0.035 - peak*(0.20 + 0.16*rough + 0.13*crag) - 0.03*rough - 0.02*crag - fine*(0.008 + 0.045*peak);
+comp_47=`    float3 glow = GetBlur3(float2(at.x, ridge - 0.12));
+comp_48=`    float under = at.y - ridge;
+comp_49=`    // gullies run down from the ridge, and snow lies between them near the top
+comp_50=`    float2 face = float2((q6 - back)*0.12 + under*0.5, under*0.9);
+comp_51=`    float gully = 0.6*tex2D(sampler_noise_mq, face).z + 0.4*tex2D(sampler_noise_lq, face).y;
+comp_52=`    float snow = smoothstep(0.42, 0.58, gully + 0.22 - under/(0.04 + 0.35*peak))*smoothstep(0.1, 0.45, peak);
+comp_53=`    float3 rock = float3(0.014, 0.022, 0.050)*(0.6 + gully) + glow*(0.10 + 0.12*gully) + snow*(glow*0.65 + float3(0.05, 0.065, 0.10));
+comp_54=`    float edge = 1.5*texsize.w;
+comp_55=`    ret = lerp(sky, rock, smoothstep(0, edge, under));
+comp_56=`    back = (1 - at.x)*7*aspect.x;
+comp_57=`    x = 10 + q5 - back;
+comp_58=`    rough = tex2D(sampler_noise_mq, float2((q7 - back)*0.07, 0.4)).x - 0.5;
+comp_59=`    peak = land(x, float4(q21, q22, q23, q24), float4(q25, q26, q27, q28), float4(q29, q30, q31, q32));
+comp_60=`    ridge = shore - 0.012 - peak*(0.075 + 0.09*rough) - 0.02*rough;
+comp_61=`    ridge -= 0.012*(tex2D(sampler_noise_mq, float2((q7 - back)*0.17, 0.8)).x - 0.5);
+comp_62=`    ret = lerp(ret, float3(0.003, 0.006, 0.012) + glow*0.03, smoothstep(0, edge, at.y - ridge));
+comp_63=`    // crests catch the light of the curtains
+comp_64=`    ret *= lerp(1, float3(0.45, 0.55, 0.65), below);
+comp_65=`    float crest = saturate(wave - 0.15);
+comp_66=`    ret += below*crest*crest*(GetBlur3(float2(uv.x, 0.45))*0.5 + float3(0.01, 0.02, 0.03));
+comp_67=`    ret *= 0.75 + 0.35*hue_shader;
+comp_68=`}

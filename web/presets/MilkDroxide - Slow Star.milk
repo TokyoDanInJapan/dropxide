@@ -191,90 +191,99 @@ warp_38=`    ret += edge*burst*(0.2 + 1.0*fine)*float3(0.11, 0.030, 0.006)*q5;
 warp_39=`    ret += edge*float3(0.06, 0.018, 0.005)*q5;
 warp_40=`}
 comp_1=`// how far the angle a is from the angle b, the short way round
-comp_2=`float apart(float a, float b)
-comp_3=`{
-comp_4=`    return frac((a - b)/6.2831853 + 0.5)*6.2831853 - 3.1415927;
-comp_5=`}
-comp_6=`// the star's radius at the angle a. Slow waves run round it, and it bulges under an eruption
-comp_7=`float edge_at(float a)
-comp_8=`{
-comp_9=`    float w = 0.020*sin(2*a + q9) + 0.017*sin(3*a - q9*1.3 + 1) + 0.007*sin(5*a + q9*1.7 + 2) + 0.003*sin(9*a - q9*2.1);
-comp_10=`    float3 d = float3(apart(a, q10), apart(a, q14), apart(a, q18));
-comp_11=`    return 0.285*(1 + w*(0.8 + 0.4*q2) + 0.012*q1 + 0.028*dot(float3(q13, q17, q21), exp(-d*d*14)));
-comp_12=`}
-comp_13=`// one eruption: e holds its angle, height, half width and brightness. x is an angle and a height
-comp_14=`float3 arch(float2 x, float4 e)
-comp_15=`{
-comp_16=`    float2 l = float2(apart(x.x, e.x)*(0.285 + x.y), x.y);
-comp_17=`    // it leans over as it rises
-comp_18=`    l.x += l.y*0.35*sin(e.x*7);
-comp_19=`    float2 k = l/float2(e.z, max(e.y, 0.001));
-comp_20=`    float round = length(k);
-comp_21=`    // threads of gas run along the arch from one foot to the other
-comp_22=`    float along = atan2(k.y, k.x);
-comp_23=`    float rough = tex2D(sampler_noise_mq, float2(along*0.030 - q4*0.10, e.x)).x - 0.5;
-comp_24=`    float fine = tex2D(sampler_noise_mq, float2(along*0.035 - q4*0.35, round*0.55 + e.x*3)).y;
-comp_25=`    float clump = tex2D(sampler_noise_mq, float2(along*0.09 - q4*0.9, round*0.12 + e.x*2)).z;
-comp_26=`    round += rough*0.30;
-comp_27=`    // a bright outer arch, and a thinner one inside it
-comp_28=`    float a = (round - 1)*(round > 1 ? 9 : 6.5), b = (round - 0.62)*14;
-comp_29=`    // the custom waves draw the bright threads, so this is only the gas around them
-comp_30=`    float glow = exp(-a*a*0.4)*0.26 + 0.12*exp(-b*b*0.5);
-comp_31=`    glow *= (0.15 + 1.5*smoothstep(0.25, 0.75, fine))*(0.45 + 1.0*clump);
-comp_32=`    // light around the arch, and bright feet in the surface
-comp_33=`    float halo = exp(-abs(round - 1)*3.5)*0.22;
-comp_34=`    float2 f = float2(abs(l.x) - e.z, l.y)/0.018;
-comp_35=`    float foot = exp(-dot(f, f));
-comp_36=`    float show = smoothstep(-0.012, 0.004, x.y)*e.w;
-comp_37=`    return float3(2.0, 1.02, 0.42)*glow*show + float3(0.9, 0.24, 0.05)*halo*show + float3(1.2, 0.85, 0.45)*foot*e.w*0.7;
-comp_38=`}
-comp_39=`shader_body
-comp_40=`{
-comp_41=`    float2 home = float2(-0.24, 0.12);
-comp_42=`    float2 p = (uv - 0.5)*aspect.xy;
-comp_43=`    float2 from = p - home;
-comp_44=`    float away = length(from);
-comp_45=`    float a = atan2(from.y, from.x);
-comp_46=`    float edge = edge_at(a) + 0.005;
-comp_47=`    // the middle of the disc keeps still while the edge moves
-comp_48=`    float2 s = from/lerp(0.29, edge, smoothstep(0, 0.29, away));
-comp_49=`    float r2 = dot(s, s);
-comp_50=`    // lines are a fixed number of pixels wide, so thicken them by a share of the screen
-comp_51=`    float2 o = aspect.zw*0.0013;
-comp_52=`    float3 thick = max(max(tex2D(sampler_main, uv + o).xyz, tex2D(sampler_main, uv - o).xyz), max(tex2D(sampler_main, uv + o*float2(1, -1)).xyz, tex2D(sampler_main, uv + o*float2(-1, 1)).xyz));
-comp_53=`    float3 sky = max(tex2D(sampler_main, uv).xyz, thick)*1.1 + GetBlur2(uv)*0.5;
-comp_54=`    sky += float3(0.9, 0.32, 0.08)*0.10/max(sqrt(r2), 1)*(0.7 + 0.4*q1);
-comp_55=`    float star = tex2D(sampler_noise_lq, p*1.4 + 0.2).x;
-comp_56=`    sky += smoothstep(0.92, 1.0, star)*0.5*saturate(sqrt(r2) - 1.2);
-comp_57=`    // very bright gas turns pale instead of a flat yellow
-comp_58=`    sky = 1 - exp(-sky*float3(1.55, 0.80, 0.65));
-comp_59=`    // the surface: cells of 3D noise that boil as they turn past
-comp_60=`    float z = sqrt(saturate(1 - r2));
-comp_61=`    float3 n = float3(s, z);
-comp_62=`    float c0 = cos(q8*2), s0 = sin(q8*2);
-comp_63=`    n = float3(n.x*c0 + n.z*s0, n.y, n.z*c0 - n.x*s0);
-comp_64=`    float3 at = n*0.22 + float3(0, 0, q4*0.05);
-comp_65=`    float big = tex3D(sampler_noisevol_hq, at).x;
-comp_66=`    float warpy = tex3D(sampler_noisevol_hq, at*2.7 + big*0.14).y;
-comp_67=`    float small = tex3D(sampler_noisevol_hq, at*10 + warpy*0.18 + q4*0.04).z;
-comp_68=`    float heat = big*0.30 + warpy*0.38 + small*0.32;
-comp_69=`    float veins = 1 - abs(warpy - 0.5)*2;
-comp_70=`    heat = saturate((heat - 0.28)*1.9 + 0.12*(q2 - 1) + 0.10*pow(veins, 6));
-comp_71=`    float3 fire = lerp(float3(0.28, 0.025, 0.0), float3(1.0, 0.36, 0.04), smoothstep(0.05, 0.5, heat));
-comp_72=`    fire = lerp(fire, float3(1.0, 0.86, 0.50), smoothstep(0.5, 1.0, heat));
-comp_73=`    // sparks of high notes on the brightest cells
-comp_74=`    fire += float3(0.6, 0.6, 0.5)*pow(small, 7)*q3*1.6;
-comp_75=`    fire *= 0.35 + 0.75*pow(z, 0.55);
-comp_76=`    fire += float3(1.0, 0.40, 0.10)*pow(1 - z, 4)*0.7;
-comp_77=`    ret = lerp(fire, sky, smoothstep(0.97, 1.01, r2));
-comp_78=`    float2 x = float2(a, away - edge);
-comp_79=`    float3 gas = arch(x, float4(q10, q11, q12, q13)) + arch(x, float4(q14, q15, q16, q17)) + arch(x, float4(q18, q19, q20, q21));
-comp_80=`    ret += gas*(1 - ret*0.45);
-comp_81=`    // the planet, with a thin lit rim of air
-comp_82=`    float2 t = p - float2(q6, q7);
-comp_83=`    float d = length(t);
-comp_84=`    float thin = (d - 0.052)*150;
-comp_85=`    float rim = exp(-thin*thin);
-comp_86=`    ret = lerp(ret*0 + float3(0.004, 0.006, 0.012), ret, smoothstep(0.050, 0.053, d));
-comp_87=`    ret += rim*float3(0.25, 0.55, 1.0)*saturate(0.5 - 1.6*dot(t/max(d, 0.001), normalize(float2(q6, q7) - home + 0.001)))*0.8;
-comp_88=`}
+comp_2=`// small round stars, one or none to a cell. p is 1 across the longer side of the screen
+comp_3=`float stars(float2 p)
+comp_4=`{
+comp_5=`    float2 cell = floor(p*46);
+comp_6=`    float3 h = frac(sin(float3(dot(cell, float2(12.9898, 78.233)), dot(cell, float2(39.346, 11.135)), dot(cell, float2(73.156, 52.235))))*43758.5453);
+comp_7=`    float2 d = (frac(p*46) - 0.2 - 0.6*h.xy)/46;
+comp_8=`    float bright = saturate((h.z - 0.80)*5);
+comp_9=`    float size = max(0.00055 + 0.00045*bright*bright, 0.75*max(texsize.z*aspect.x, texsize.w*aspect.y));
+comp_10=`    return exp(-dot(d, d)/(size*size))*step(0.80, h.z)*(0.30 + 0.70*bright*bright);
+comp_11=`}
+comp_12=`float apart(float a, float b)
+comp_13=`{
+comp_14=`    return frac((a - b)/6.2831853 + 0.5)*6.2831853 - 3.1415927;
+comp_15=`}
+comp_16=`// the star's radius at the angle a. Slow waves run round it, and it bulges under an eruption
+comp_17=`float edge_at(float a)
+comp_18=`{
+comp_19=`    float w = 0.020*sin(2*a + q9) + 0.017*sin(3*a - q9*1.3 + 1) + 0.007*sin(5*a + q9*1.7 + 2) + 0.003*sin(9*a - q9*2.1);
+comp_20=`    float3 d = float3(apart(a, q10), apart(a, q14), apart(a, q18));
+comp_21=`    return 0.285*(1 + w*(0.8 + 0.4*q2) + 0.012*q1 + 0.028*dot(float3(q13, q17, q21), exp(-d*d*14)));
+comp_22=`}
+comp_23=`// one eruption: e holds its angle, height, half width and brightness. x is an angle and a height
+comp_24=`float3 arch(float2 x, float4 e)
+comp_25=`{
+comp_26=`    float2 l = float2(apart(x.x, e.x)*(0.285 + x.y), x.y);
+comp_27=`    // it leans over as it rises
+comp_28=`    l.x += l.y*0.35*sin(e.x*7);
+comp_29=`    float2 k = l/float2(e.z, max(e.y, 0.001));
+comp_30=`    float round = length(k);
+comp_31=`    // threads of gas run along the arch from one foot to the other
+comp_32=`    float along = atan2(k.y, k.x);
+comp_33=`    float rough = tex2D(sampler_noise_mq, float2(along*0.030 - q4*0.10, e.x)).x - 0.5;
+comp_34=`    float fine = tex2D(sampler_noise_mq, float2(along*0.035 - q4*0.35, round*0.55 + e.x*3)).y;
+comp_35=`    float clump = tex2D(sampler_noise_mq, float2(along*0.09 - q4*0.9, round*0.12 + e.x*2)).z;
+comp_36=`    round += rough*0.30;
+comp_37=`    // a bright outer arch, and a thinner one inside it
+comp_38=`    float a = (round - 1)*(round > 1 ? 9 : 6.5), b = (round - 0.62)*14;
+comp_39=`    // the custom waves draw the bright threads, so this is only the gas around them
+comp_40=`    float glow = exp(-a*a*0.4)*0.26 + 0.12*exp(-b*b*0.5);
+comp_41=`    glow *= (0.15 + 1.5*smoothstep(0.25, 0.75, fine))*(0.45 + 1.0*clump);
+comp_42=`    // light around the arch, and bright feet in the surface
+comp_43=`    float halo = exp(-abs(round - 1)*3.5)*0.22;
+comp_44=`    float2 f = float2(abs(l.x) - e.z, l.y)/0.018;
+comp_45=`    float foot = exp(-dot(f, f));
+comp_46=`    float show = smoothstep(-0.012, 0.004, x.y)*e.w;
+comp_47=`    return float3(2.0, 1.02, 0.42)*glow*show + float3(0.9, 0.24, 0.05)*halo*show + float3(1.2, 0.85, 0.45)*foot*e.w*0.7;
+comp_48=`}
+comp_49=`shader_body
+comp_50=`{
+comp_51=`    float2 home = float2(-0.24, 0.12);
+comp_52=`    float2 p = (uv - 0.5)*aspect.xy;
+comp_53=`    float2 from = p - home;
+comp_54=`    float away = length(from);
+comp_55=`    float a = atan2(from.y, from.x);
+comp_56=`    float edge = edge_at(a) + 0.005;
+comp_57=`    // the middle of the disc keeps still while the edge moves
+comp_58=`    float2 s = from/lerp(0.29, edge, smoothstep(0, 0.29, away));
+comp_59=`    float r2 = dot(s, s);
+comp_60=`    // lines are a fixed number of pixels wide, so thicken them by a share of the screen
+comp_61=`    float2 o = aspect.zw*0.0013;
+comp_62=`    float3 thick = max(max(tex2D(sampler_main, uv + o).xyz, tex2D(sampler_main, uv - o).xyz), max(tex2D(sampler_main, uv + o*float2(1, -1)).xyz, tex2D(sampler_main, uv + o*float2(-1, 1)).xyz));
+comp_63=`    float3 sky = max(tex2D(sampler_main, uv).xyz, thick)*1.1 + GetBlur2(uv)*0.5;
+comp_64=`    sky += float3(0.9, 0.32, 0.08)*0.10/max(sqrt(r2), 1)*(0.7 + 0.4*q1);
+comp_65=`    sky += stars(p + 9)*0.6*saturate(sqrt(r2) - 1.2);
+comp_66=`    // very bright gas turns pale instead of a flat yellow
+comp_67=`    sky = 1 - exp(-sky*float3(1.55, 0.80, 0.65));
+comp_68=`    // the surface: cells of 3D noise that boil as they turn past
+comp_69=`    float z = sqrt(saturate(1 - r2));
+comp_70=`    float3 n = float3(s, z);
+comp_71=`    float c0 = cos(q8*2), s0 = sin(q8*2);
+comp_72=`    n = float3(n.x*c0 + n.z*s0, n.y, n.z*c0 - n.x*s0);
+comp_73=`    float3 at = n*0.22 + float3(0, 0, q4*0.05);
+comp_74=`    float big = tex3D(sampler_noisevol_hq, at).x;
+comp_75=`    float warpy = tex3D(sampler_noisevol_hq, at*2.7 + big*0.14).y;
+comp_76=`    float small = tex3D(sampler_noisevol_hq, at*10 + warpy*0.18 + q4*0.04).z;
+comp_77=`    float heat = big*0.30 + warpy*0.38 + small*0.32;
+comp_78=`    float veins = 1 - abs(warpy - 0.5)*2;
+comp_79=`    heat = saturate((heat - 0.28)*1.9 + 0.12*(q2 - 1) + 0.10*pow(veins, 6));
+comp_80=`    float3 fire = lerp(float3(0.28, 0.025, 0.0), float3(1.0, 0.36, 0.04), smoothstep(0.05, 0.5, heat));
+comp_81=`    fire = lerp(fire, float3(1.0, 0.86, 0.50), smoothstep(0.5, 1.0, heat));
+comp_82=`    // sparks of high notes on the brightest cells
+comp_83=`    fire += float3(0.6, 0.6, 0.5)*pow(small, 7)*q3*1.6;
+comp_84=`    fire *= 0.35 + 0.75*pow(z, 0.55);
+comp_85=`    fire += float3(1.0, 0.40, 0.10)*pow(1 - z, 4)*0.7;
+comp_86=`    ret = lerp(fire, sky, smoothstep(0.97, 1.01, r2));
+comp_87=`    float2 x = float2(a, away - edge);
+comp_88=`    float3 gas = arch(x, float4(q10, q11, q12, q13)) + arch(x, float4(q14, q15, q16, q17)) + arch(x, float4(q18, q19, q20, q21));
+comp_89=`    ret += gas*(1 - ret*0.45);
+comp_90=`    // the planet, with a thin lit rim of air
+comp_91=`    float2 t = p - float2(q6, q7);
+comp_92=`    float d = length(t);
+comp_93=`    float thin = (d - 0.052)*150;
+comp_94=`    float rim = exp(-thin*thin);
+comp_95=`    ret = lerp(ret*0 + float3(0.004, 0.006, 0.012), ret, smoothstep(0.050, 0.053, d));
+comp_96=`    ret += rim*float3(0.25, 0.55, 1.0)*saturate(0.5 - 1.6*dot(t/max(d, 0.001), normalize(float2(q6, q7) - home + 0.001)))*0.8;
+comp_97=`}

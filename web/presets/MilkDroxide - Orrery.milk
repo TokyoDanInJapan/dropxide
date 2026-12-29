@@ -155,33 +155,42 @@ per_frame_45=  was = gmegabuf(16900 + n);
 per_frame_46=  gmegabuf(16900 + n) = was + (now - was)*(1 - pow(if(above(now, was), 0.75, 0.93), dt));
 per_frame_47=  n = n + 1);
 per_frame_48=peak = max(peak, top);
-comp_1=`shader_body
-comp_2=`{
-comp_3=`    float2 p = (uv - 0.5)*aspect.xy;
-comp_4=`    // the same scale as the orbits, which shrink to fit the shorter side
-comp_5=`    float2 e = p/min(aspect.x, aspect.y);
-comp_6=`    float far = length(e);
-comp_7=`    float3 chart = lerp(float3(0.03, 0.13, 0.14), float3(0.004, 0.012, 0.03), saturate(far*0.95));
-comp_8=`    float fine = tex2D(sampler_noise_hq, p*0.9).x;
-comp_9=`    ret = chart*(0.7 + 0.6*fine);
-comp_10=`    // a star chart engraved behind: circles and spokes
-comp_11=`    float circle = abs(frac(far*5 + 0.5) - 0.5)/5;
-comp_12=`    float turn = atan2(e.y, e.x);
-comp_13=`    float spoke = abs(frac(turn*3.8197186 + 0.5) - 0.5)*0.2617994*far;
-comp_14=`    float grid = max(1 - smoothstep(0.001, 0.004, circle), (1 - smoothstep(0.001, 0.004, spoke))*step(0.2, far));
-comp_15=`    ret += float3(0.20, 0.42, 0.36)*grid*0.20*saturate(1.15 - far);
-comp_16=`    // a brass ring of degrees, which the clockwork turns a notch on each beat
-comp_17=`    float tick = abs(frac((turn + q10)*11.4591559 + 0.5) - 0.5)*0.0872665*far;
-comp_18=`    float long_tick = abs(frac((turn + q10)*1.9098593 + 0.5) - 0.5)*0.5235988*far;
-comp_19=`    float rim = min(abs(far - 0.80), abs(far - 0.86));
-comp_20=`    float brass = max(1 - smoothstep(0.001, 0.004, rim), (1 - smoothstep(0.001, 0.003, tick))*step(0.835, far)*step(far, 0.86));
-comp_21=`    brass = max(brass, (1 - smoothstep(0.002, 0.005, long_tick))*step(0.80, far)*step(far, 0.86));
-comp_22=`    ret += float3(0.85, 0.60, 0.25)*brass*(0.40 + 0.25*q1);
-comp_23=`    // each beat strikes a chime: a ring that runs from the sun to the brass rim
-comp_24=`    float struck = saturate(q13/0.42);
-comp_25=`    float chime = 1 - smoothstep(0.002, 0.007, abs(far - 0.08 - 0.74*struck));
-comp_26=`    ret += float3(1.0, 0.80, 0.45)*chime*0.55*(1 - 0.6*struck)*saturate((1 - struck)*8);
-comp_27=`    float star = tex2D(sampler_noise_lq, p*1.1 + 0.3).y;
-comp_28=`    ret += smoothstep(0.93, 1.0, star)*0.35;
-comp_29=`    ret += tex2D(sampler_main, uv).xyz + GetBlur1(uv)*0.40 + GetBlur3(uv)*0.45;
-comp_30=`}
+comp_1=`// small round stars, one or none to a cell. p is 1 across the longer side of the screen
+comp_2=`float stars(float2 p)
+comp_3=`{
+comp_4=`    float2 cell = floor(p*46);
+comp_5=`    float3 h = frac(sin(float3(dot(cell, float2(12.9898, 78.233)), dot(cell, float2(39.346, 11.135)), dot(cell, float2(73.156, 52.235))))*43758.5453);
+comp_6=`    float2 d = (frac(p*46) - 0.2 - 0.6*h.xy)/46;
+comp_7=`    float bright = saturate((h.z - 0.80)*5);
+comp_8=`    float size = max(0.00055 + 0.00045*bright*bright, 0.75*max(texsize.z*aspect.x, texsize.w*aspect.y));
+comp_9=`    return exp(-dot(d, d)/(size*size))*step(0.80, h.z)*(0.30 + 0.70*bright*bright);
+comp_10=`}
+comp_11=`shader_body
+comp_12=`{
+comp_13=`    float2 p = (uv - 0.5)*aspect.xy;
+comp_14=`    // the same scale as the orbits, which shrink to fit the shorter side
+comp_15=`    float2 e = p/min(aspect.x, aspect.y);
+comp_16=`    float far = length(e);
+comp_17=`    float3 chart = lerp(float3(0.03, 0.13, 0.14), float3(0.004, 0.012, 0.03), saturate(far*0.95));
+comp_18=`    float fine = tex2D(sampler_noise_hq, p*0.9).x;
+comp_19=`    ret = chart*(0.7 + 0.6*fine);
+comp_20=`    // a star chart engraved behind: circles and spokes
+comp_21=`    float circle = abs(frac(far*5 + 0.5) - 0.5)/5;
+comp_22=`    float turn = atan2(e.y, e.x);
+comp_23=`    float spoke = abs(frac(turn*3.8197186 + 0.5) - 0.5)*0.2617994*far;
+comp_24=`    float grid = max(1 - smoothstep(0.001, 0.004, circle), (1 - smoothstep(0.001, 0.004, spoke))*step(0.2, far));
+comp_25=`    ret += float3(0.20, 0.42, 0.36)*grid*0.20*saturate(1.15 - far);
+comp_26=`    // a brass ring of degrees, which the clockwork turns a notch on each beat
+comp_27=`    float tick = abs(frac((turn + q10)*11.4591559 + 0.5) - 0.5)*0.0872665*far;
+comp_28=`    float long_tick = abs(frac((turn + q10)*1.9098593 + 0.5) - 0.5)*0.5235988*far;
+comp_29=`    float rim = min(abs(far - 0.80), abs(far - 0.86));
+comp_30=`    float brass = max(1 - smoothstep(0.001, 0.004, rim), (1 - smoothstep(0.001, 0.003, tick))*step(0.835, far)*step(far, 0.86));
+comp_31=`    brass = max(brass, (1 - smoothstep(0.002, 0.005, long_tick))*step(0.80, far)*step(far, 0.86));
+comp_32=`    ret += float3(0.85, 0.60, 0.25)*brass*(0.40 + 0.25*q1);
+comp_33=`    // each beat strikes a chime: a ring that runs from the sun to the brass rim
+comp_34=`    float struck = saturate(q13/0.42);
+comp_35=`    float chime = 1 - smoothstep(0.002, 0.007, abs(far - 0.08 - 0.74*struck));
+comp_36=`    ret += float3(1.0, 0.80, 0.45)*chime*0.55*(1 - 0.6*struck)*saturate((1 - struck)*8);
+comp_37=`    ret += stars(p + 7)*0.50;
+comp_38=`    ret += tex2D(sampler_main, uv).xyz + GetBlur1(uv)*0.40 + GetBlur3(uv)*0.45;
+comp_39=`}
