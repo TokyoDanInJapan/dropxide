@@ -25,10 +25,15 @@
 
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/tool.rs"]
+mod tool;
 
-use std::{collections::VecDeque, error::Error, fs, path::Path};
+use std::{collections::VecDeque, error::Error, path::Path};
+use tool::{seen, Changes, Sums, DARK, LEAST_LIGHT, LEAST_RED};
 
 const SECONDS: usize = 15;
+/// The frames in a second.
+const SECOND: usize = common::FPS as usize;
 /// Changes this many frames apart count as one: a tenth of a second.
 const TOGETHER: usize = 6;
 /// The widest that a measured picture may be.
@@ -37,39 +42,11 @@ const WIDEST: u32 = 320;
 const APART: usize = 6;
 const TEMPOS: [f64; 2] = [1.0, 2.25];
 
-/// Sums over any rectangle of a picture.
-struct Sums {
-    row: usize,
-    sums: Vec<i32>,
-}
-
-impl Sums {
-    fn new(w: usize, values: impl Iterator<Item = i32>) -> Self {
-        let row = w + 1;
-        let mut sums = vec![0; row];
-        for (i, v) in values.enumerate() {
-            if i % w == 0 {
-                sums.push(0);
-            }
-            let n = sums.len();
-            sums.push(v + sums[n - 1] + sums[n - row] - sums[n - row - 1]);
-        }
-        Self { row, sums }
-    }
-
-    fn field(&self, [x, y]: [usize; 2], [w, h]: [usize; 2]) -> i32 {
-        let at = |x: usize, y: usize| self.sums[y * self.row + x];
-        at(x + w, y + h) + at(x, y) - at(x + w, y) - at(x, y + h)
-    }
-}
-
 /// Follows one measure, such as luminance.
 struct Flashes {
     size: [usize; 2],
     field: [usize; 2],
-    least: f32,
-    range: Vec<[f32; 2]>,
-    way: Vec<i8>,
+    changes: Changes,
     /// The frames in which each pixel changed, within the last second.
     when: Vec<VecDeque<usize>>,
     /// Which way each pixel changed, in each of the last few frames.
@@ -84,16 +61,12 @@ struct Flashes {
 }
 
 impl Flashes {
-    fn new([w, h]: [usize; 2], least: f32) -> Self {
-        let side = w.max(h) / 3;
-        let field = [side.clamp(1, w), (side * 3 / 4).clamp(1, h)];
+    fn new(size: [usize; 2], least: f32) -> Self {
         Self {
-            size: [w, h],
-            field,
-            least,
-            range: Vec::new(),
-            way: vec![0; w * h],
-            when: vec![VecDeque::new(); w * h],
+            size,
+            field: tool::field(size),
+            changes: Changes::new(least),
+            when: vec![VecDeque::new(); size[0] * size[1]],
             recent: VecDeque::new(),
             net: Vec::new(),
             larger: Vec::new(),
@@ -108,29 +81,14 @@ impl Flashes {
     }
 
     fn add(&mut self, values: &[f32], allowed: impl Fn(f32, usize) -> bool) {
-        if self.range.is_empty() {
-            self.range = values.iter().map(|v| [*v; 2]).collect();
-        }
         self.frame += 1;
-        let mut changes = vec![0; values.len()];
-        for (i, v) in values.iter().copied().enumerate() {
-            let [low, high] = &mut self.range[i];
-            (*low, *high) = (low.min(v), high.max(v));
-            let up = self.way[i] <= 0 && v - *low >= self.least && allowed(*low, i);
-            let down = self.way[i] >= 0 && *high - v >= self.least && allowed(v, i);
-            if up || down {
-                self.way[i] = if up { 1 } else { -1 };
-                self.range[i] = [v; 2];
-                changes[i] = self.way[i];
-                self.when[i].push_back(self.frame);
-            } else if self.way[i] > 0 {
-                // still rising, so the next fall starts from here
-                *low = v;
-            } else if self.way[i] < 0 {
-                *high = v;
+        let changes = self.changes.add(values, allowed);
+        for (when, change) in self.when.iter_mut().zip(&changes) {
+            if *change != 0 {
+                when.push_back(self.frame);
             }
-            while self.when[i].front().is_some_and(|t| t + 60 <= self.frame) {
-                self.when[i].pop_front();
+            while when.front().is_some_and(|t| t + SECOND <= self.frame) {
+                when.pop_front();
             }
         }
         self.recent.push_back(changes);
@@ -168,7 +126,7 @@ fn in_step(fields: &[Vec<f32>]) -> f32 {
                     way = now;
                     when.push_back(frame);
                 }
-                while when.front().is_some_and(|t| t + 60 <= frame) {
+                while when.front().is_some_and(|t| t + SECOND <= frame) {
                     when.pop_front();
                 }
                 when.len() >= 8
@@ -179,31 +137,20 @@ fn in_step(fields: &[Vec<f32>]) -> f32 {
     shares.find(|s| too_many(*s)).unwrap_or(0.0)
 }
 
-/// From the sRGB that a screen is sent to light.
-fn linear(v: usize) -> f32 {
-    let v = v as f32 / 255.0;
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [size, presets @ ..] = &args[..] else {
         return Err("usage: flashes <width>x<height> <preset>...".into());
     };
-    let (w, h) = size.split_once('x').ok_or("size must look like 640x360")?;
-    let (w, h): (u32, u32) = (w.parse()?, h.parse()?);
+    let [w, h] = tool::parse_size(size)?;
     let by = w.max(h).div_ceil(WIDEST);
     let small = [w / by, h / by].map(|v| v as usize);
-    let table: Vec<f32> = (0..256).map(linear).collect();
+    let table = tool::linear();
     let gpu = common::gpu();
     println!("light strict any   red strict any  preset (percent, limit 25)");
     for path in presets {
         let name = Path::new(path).file_stem().ok_or("not a file")?.display();
-        let text = String::from_utf8_lossy(&fs::read(path)?).into_owned();
+        let text = tool::read_preset(path)?;
         let mut worst = [0.0f32; 6];
         for tempo in TEMPOS {
             let mut o = common::Offscreen::new(gpu.clone(), &text, [w, h], false);
@@ -211,10 +158,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             o.renderer.set_detail(milkdroxide_render::ENHANCED_DETAIL);
             o.tempo = tempo;
             o.run(120);
-            let mut light = Flashes::new(small, 0.1);
-            let mut red = Flashes::new(small, 20.0);
+            let mut light = Flashes::new(small, LEAST_LIGHT);
+            let mut red = Flashes::new(small, LEAST_RED);
             let mut saturated = vec![0usize; small[0] * small[1]];
-            for frame in 1..=SECONDS * 60 {
+            for frame in 1..=SECONDS * SECOND {
                 let image = o.run(1);
                 let (mut lights, mut reds) = (Vec::new(), Vec::new());
                 for (i, saturated) in saturated.iter_mut().enumerate() {
@@ -227,14 +174,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                             *c += table[*v as usize] / (by * by) as f32;
                         }
                     }
-                    let [r, g, b] = c;
-                    lights.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
-                    reds.push((r - g - b).max(0.0) * 320.0);
-                    if r / (r + g + b).max(1e-6) >= 0.8 {
+                    let pixel = seen(c);
+                    lights.push(pixel.light);
+                    reds.push(pixel.red);
+                    if pixel.saturated {
                         *saturated = frame;
                     }
                 }
-                light.add(&lights, |darker, _| darker < 0.8);
+                light.add(&lights, |darker, _| darker < DARK);
                 // one of the two colours must be saturated, so not long ago
                 red.add(&reds, |_, i| saturated[i] > 0 && saturated[i] + 30 > frame);
             }

@@ -1,6 +1,6 @@
 //! Presets' own shaders, and the blurred pictures, noise and images they read.
 
-use super::{begin, FEEDBACK};
+use super::{begin, Picture, FEEDBACK};
 use milkdroxide_core::constants::Blur;
 use milkdroxide_core::engine::Shaders;
 use milkdroxide_core::hlsl::{Shader, Texture, UNIFORMS};
@@ -37,7 +37,8 @@ impl Programs {
     }
 }
 
-/// Build a composite pass if there is an `output`, or else a warp pass. Errors in the shader only show up later, in an error scope.
+/// Build a composite pass if there is an `output`, or else a warp pass. Errors in
+/// the shader only show up later, in an error scope.
 fn pass(device: &wgpu::Device, shader: &Shader, output: Option<wgpu::TextureFormat>) -> Pass {
     use wgpu::BindingType as B;
     let filtering = wgpu::SamplerBindingType::Filtering;
@@ -115,18 +116,20 @@ pub(super) async fn prepare(
     // start both before waiting, so that they can compile at the same time
     let build = |shader: &Option<Shader>, output| {
         shader.as_ref().map(|s| {
-            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            // the second is for shaders that only the graphics driver refuses
+            let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let refused = device.push_error_scope(wgpu::ErrorFilter::Internal);
             let pass = pass(&device, s, output);
-            (pass, scope.pop())
+            (pass, [refused, invalid].map(|scope| scope.pop()))
         })
     };
     let warp = build(&shaders.warp, None);
     let composite = build(&shaders.composite, Some(output));
     let mut warnings = Vec::new();
     let mut settle = async |name: &str, built: Option<(Pass, _)>| {
-        let (pass, errors) = built?;
-        let error: Option<wgpu::Error> = errors.await;
-        match error {
+        let (pass, [refused, invalid]) = built?;
+        let error: Option<wgpu::Error> = refused.await;
+        match error.or(invalid.await) {
             None => Some(pass),
             Some(e) => {
                 warnings.push(format!("{name} shader: {e}"));
@@ -154,7 +157,7 @@ pub(super) async fn prepare(
 }
 
 struct BlurPass {
-    view: wgpu::TextureView,
+    view: Picture,
     params: wgpu::Buffer,
     /// How wide the source counts as.
     width: f32,
@@ -166,9 +169,9 @@ struct BlurPass {
 pub(super) struct Resources {
     samplers: [wgpu::Sampler; 4],
     /// Noise and images, by lower-case name.
-    textures: BTreeMap<String, wgpu::TextureView>,
+    textures: BTreeMap<String, Picture>,
     images: Vec<String>,
-    black: wgpu::TextureView,
+    black: Picture,
     blur_pipelines: [wgpu::RenderPipeline; 2],
     blur_layout: wgpu::BindGroupLayout,
     blurs: Vec<BlurPass>,
@@ -180,7 +183,7 @@ fn upload(
     [w, h, d]: [u32; 3],
     volume: bool,
     rgba: &[u8],
-) -> wgpu::TextureView {
+) -> Picture {
     let levels = if volume { 1 } else { w.max(h).ilog2() + 1 };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
@@ -236,7 +239,7 @@ fn upload(
         }
         (w, h) = (w2, h2);
     }
-    texture.create_view(&Default::default())
+    Picture(texture.create_view(&Default::default()))
 }
 
 impl Resources {
@@ -292,15 +295,15 @@ impl Resources {
     }
 
     /// Make the blurred pictures' textures for a new screen size. The feedback
-    /// textures `main` may be larger.
+    /// textures `main` may be larger. Returns the pictures these replace.
     pub fn resize(
         &mut self,
         device: &wgpu::Device,
         [w, h]: [u32; 2],
-        main: &[wgpu::TextureView; 2],
-    ) {
+        main: &[Picture; 2],
+    ) -> Vec<Picture> {
         let (mut w, mut h) = (w, h);
-        self.blurs.clear();
+        let old = std::mem::take(&mut self.blurs);
         let mut width = w as f32;
         for i in 0..LEVELS * 2 {
             if i % 2 == 0 || i < 2 {
@@ -331,6 +334,12 @@ impl Resources {
             });
             width = size[0] as f32;
         }
+        old.into_iter().map(|b| b.view).collect()
+    }
+
+    /// The blurred pictures, and the halfway stage of each.
+    pub fn blurred(&self) -> impl Iterator<Item = &wgpu::TextureView> {
+        self.blurs.iter().map(|b| &*b.view)
     }
 
     pub fn set_image(
@@ -393,12 +402,7 @@ impl Resources {
         names
     }
 
-    pub fn bind(
-        &self,
-        device: &wgpu::Device,
-        programs: &mut Programs,
-        main: &[wgpu::TextureView; 2],
-    ) {
+    pub fn bind(&self, device: &wgpu::Device, programs: &mut Programs, main: &[Picture; 2]) {
         let Some(uniforms) = &programs.uniforms else {
             return;
         };

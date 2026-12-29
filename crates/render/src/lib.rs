@@ -58,9 +58,27 @@ struct DrawPipelines {
     by_kind: [[wgpu::RenderPipeline; 2]; 4],
 }
 
+/// A texture that frees its memory when dropped. Browsers would otherwise keep
+/// it until they next collect garbage, and a full-screen one takes megabytes.
+/// Drop it only after submitting the commands that use it.
+struct Picture(wgpu::TextureView);
+
+impl std::ops::Deref for Picture {
+    type Target = wgpu::TextureView;
+    fn deref(&self) -> &wgpu::TextureView {
+        &self.0
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        self.0.texture().destroy();
+    }
+}
+
 /// The two feedback textures, and bind groups for reading each of them.
 struct Targets {
-    views: [wgpu::TextureView; 2],
+    views: [Picture; 2],
     /// Indexed by texture, then by whether sampling wraps.
     groups: [[wgpu::BindGroup; 2]; 2],
 }
@@ -130,8 +148,6 @@ pub struct Renderer {
     previous: usize,
     output: wgpu::TextureFormat,
     glow: Option<Glow>,
-    /// The format and range of the output while [`Self::glow`] is on.
-    glow_output: (wgpu::TextureFormat, bool),
     resources: Resources,
     programs: Programs,
     /// Shaders of the preset being replaced, while that goes on.
@@ -272,6 +288,8 @@ fn alpha_only() -> wgpu::BlendState {
 struct Order {
     map: Option<Arc<Map>>,
     group: wgpu::BindGroup,
+    /// What the group reads.
+    _texture: Picture,
 }
 
 /// A number from 0 to 1 as a 16-bit float.
@@ -339,7 +357,7 @@ fn simple_group(
 }
 
 /// A texture to draw on and then read. It starts black, as WebGPU guarantees.
-fn target(device: &wgpu::Device, label: &str, [width, height]: [u32; 2]) -> wgpu::TextureView {
+fn target(device: &wgpu::Device, label: &str, [width, height]: [u32; 2]) -> Picture {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -355,7 +373,7 @@ fn target(device: &wgpu::Device, label: &str, [width, height]: [u32; 2]) -> wgpu
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    texture.create_view(&Default::default())
+    Picture(texture.create_view(&Default::default()))
 }
 
 /// A warp mesh vertex, then how opaque the layer is there.
@@ -378,6 +396,32 @@ fn triangles([gx, gy]: [usize; 2], shown: impl Fn(usize) -> bool) -> Vec<u32> {
 
 /// Triangles to draw from the mesh buffers.
 type Layer = Range<u32>;
+
+/// What to draw in the warp and composite passes.
+struct Layers {
+    /// The whole mesh.
+    whole: Layer,
+    /// Where the old and the new preset show, while one replaces the other.
+    below: Layer,
+    above: Layer,
+    /// The vertex at which the copy of the mesh starts that says how far each
+    /// one has changed over.
+    copy: usize,
+    blending: bool,
+}
+
+/// How one of those two passes draws a preset.
+struct Stage<'a> {
+    /// The preset's own shader for the pass, if it has one.
+    own: fn(&Programs) -> &Option<custom::Pass>,
+    /// Which of its pipelines to use, and which texture it reads.
+    pipeline: usize,
+    reads: usize,
+    /// What to use without one.
+    standard: (&'a wgpu::RenderPipeline, &'a wgpu::BindGroup),
+    mask: &'a wgpu::RenderPipeline,
+    opaque: &'a wgpu::RenderPipeline,
+}
 
 fn mesh_layout() -> wgpu::VertexBufferLayout<'static> {
     const PARTS: [wgpu::VertexAttribute; 3] =
@@ -475,17 +519,19 @@ impl Renderer {
         let indices = Growable::new(&device, wgpu::BufferUsages::INDEX, 1 << 16);
         let size = Self::limit(&device, [width, height]);
         let targets = Self::targets(&device, &layout, &samplers, &params, size);
+        let (group, texture) = Self::order(
+            &device,
+            &queue,
+            &layout,
+            &samplers[0],
+            &params,
+            [1, 1],
+            &[0],
+        );
         let order = Order {
             map: None,
-            group: Self::order(
-                &device,
-                &queue,
-                &layout,
-                &samplers[0],
-                &params,
-                [1, 1],
-                &[0],
-            ),
+            group,
+            _texture: texture,
         };
         let mut resources = Resources::new(&device, &queue);
         resources.resize(&device, size, &targets.views);
@@ -513,7 +559,6 @@ impl Renderer {
             previous: 0,
             output,
             glow: None,
-            glow_output: (output, false),
             resources,
             programs: Programs::default(),
             old: None,
@@ -543,7 +588,7 @@ impl Renderer {
         params: &wgpu::Buffer,
         [width, height]: [u32; 2],
         halves: &[u16],
-    ) -> wgpu::BindGroup {
+    ) -> (wgpu::BindGroup, Picture) {
         let size = wgpu::Extent3d {
             width,
             height,
@@ -570,8 +615,9 @@ impl Renderer {
             },
             size,
         );
-        let view = texture.create_view(&Default::default());
-        simple_group(device, layout, &view, sampler, params)
+        let view = Picture(texture.create_view(&Default::default()));
+        let group = simple_group(device, layout, &view, sampler, params);
+        (group, view)
     }
 
     /// Have the texture hold this frame's map, which lasts for a whole change.
@@ -584,7 +630,7 @@ impl Renderer {
         };
         if let (false, Some(map)) = (same, map) {
             let halves: Vec<u16> = map.order.iter().map(|v| half(*v)).collect();
-            self.order.group = Self::order(
+            let (group, texture) = Self::order(
                 &self.device,
                 &self.queue,
                 &self.layout,
@@ -593,6 +639,7 @@ impl Renderer {
                 map.size.map(|s| s as u32),
                 &halves,
             );
+            (self.order.group, self.order._texture) = (group, texture);
         }
         self.order.map = map.cloned();
     }
@@ -618,8 +665,8 @@ impl Renderer {
         if self.size != size {
             self.size = size;
             self.rebuild();
-            if self.glow.is_some() {
-                self.set_glow(Some(self.glow_output));
+            if let Some(glow) = &mut self.glow {
+                glow.resize(&self.device, size);
             }
         }
     }
@@ -628,10 +675,8 @@ impl Renderer {
     /// passed to [`Renderer::render`] must have the format given here. The flag
     /// says that they show sRGB values above 1 as brighter than white.
     pub fn set_glow(&mut self, output: Option<(wgpu::TextureFormat, bool)>) {
-        self.glow = output.map(|(format, hdr)| {
-            self.glow_output = (format, hdr);
-            Glow::new(&self.device, &self.queue, format, self.size, hdr)
-        });
+        self.glow = output
+            .map(|(format, hdr)| Glow::new(&self.device, &self.queue, format, self.size, hdr));
     }
 
     /// Feed the picture back at up to `detail` times the output size each way.
@@ -681,17 +726,27 @@ impl Renderer {
             Self::limit(&self.device, inner),
         );
         let old = std::mem::replace(&mut self.targets, targets);
+        let old_blurs = self
+            .resources
+            .resize(&self.device, self.size, &self.targets.views);
         let mut enc = self.device.create_command_encoder(&Default::default());
-        {
-            let to = &self.targets.views[self.previous];
+        let mut copy = |to: &wgpu::TextureView, group: &wgpu::BindGroup| {
             let mut pass = begin(&mut enc, to, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
             pass.set_pipeline(&self.copy);
-            pass.set_bind_group(0, &old.groups[self.previous][0], &[]);
+            pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
+        };
+        let previous = self.previous;
+        copy(&self.targets.views[previous], &old.groups[previous][0]);
+        // the next warp can read these before they are drawn again
+        for (from, to) in old_blurs.iter().zip(self.resources.blurred()) {
+            let (layout, clamp) = (&self.layout, &self.samplers[0]);
+            copy(
+                to,
+                &simple_group(&self.device, layout, from, clamp, &self.params),
+            );
         }
         self.queue.submit([enc.finish()]);
-        self.resources
-            .resize(&self.device, self.size, &self.targets.views);
         self.bind();
     }
 
@@ -750,13 +805,72 @@ impl Renderer {
 
     /// Draw the next frame and show it on `output`.
     pub fn render(&mut self, frame: &Frame, output: &wgpu::TextureView) {
+        // this can replace the textures, so it comes before anything uses them
         if frame.mix.is_empty() && self.old.take().is_some() {
             self.update_detail();
         }
         self.update_order(frame.mask.as_ref());
+        self.write_params(frame);
+        let layers = self.write_mesh(frame);
+
+        let (prev, next) = (self.previous, 1 - self.previous);
+        let [prev_view, next_view] = [prev, next].map(|i| &self.targets.views[i]);
+        let mut enc = self.device.create_command_encoder(&Default::default());
+
+        if !frame.before_warp.draws.is_empty() {
+            let mut pass = begin(&mut enc, prev_view, wgpu::LoadOp::Load);
+            // cannot read the texture being drawn on, so bind the other one
+            pass.set_bind_group(0, &self.targets.groups[next][0], &[]);
+            self.batch(&mut pass, &frame.before_warp, &self.vertices[0]);
+        }
+        {
+            let mut pass = begin(&mut enc, next_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+            let warp = Stage {
+                own: |p| &p.warp,
+                pipeline: 0,
+                reads: prev,
+                standard: (&self.warp, &self.targets.groups[prev][frame.wrap as usize]),
+                mask: &self.mask[0],
+                opaque: &self.opaque[0],
+            };
+            self.draw_layers(&mut pass, &layers, warp);
+            // textured shapes always wrap
+            pass.set_bind_group(0, &self.targets.groups[prev][1], &[]);
+            self.batch(&mut pass, &frame.after_warp, &self.vertices[2]);
+        }
+        // MilkDrop blurs the frame before the warp, not after it
+        let readers = [Some(&self.programs), self.old.as_ref()];
+        let readers: Vec<_> = readers.into_iter().flatten().collect();
+        self.resources.blur(&mut enc, &readers, prev);
+        {
+            let to = self.glow.as_ref().map_or(output, |g| g.scene());
+            let glows = self.glow.is_some() as usize;
+            let mut pass = begin(&mut enc, to, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
+            let composite = Stage {
+                own: |p| &p.composite,
+                pipeline: glows,
+                reads: next,
+                standard: (&self.composite[glows], &self.targets.groups[next][1]),
+                mask: &self.mask[1 - glows],
+                opaque: &self.opaque[1 - glows],
+            };
+            self.draw_layers(&mut pass, &layers, composite);
+            let lit = frame.mask.as_ref().is_some_and(|m| m.edge[3] > 0.0);
+            if layers.blending && lit {
+                self.draw_mask(&mut pass, &self.edge[glows], &layers.above, 0);
+            }
+        }
+        if let Some(glow) = &self.glow {
+            glow.draw(&mut enc, output);
+        }
+        self.queue.submit([enc.finish()]);
+        self.previous = next;
+    }
+
+    /// Hand the frame's settings to the shaders.
+    fn write_params(&self, frame: &Frame) {
         let mask = frame.mask.as_ref();
         let (scale, offset) = mask.map_or((0.0, 0.0), |m| (m.scale, m.offset));
-        let lit = mask.map_or([0.0; 4], |m| m.edge);
         let line = (self.size[0].min(self.size[1]) as f32 * 0.004).max(1.5);
         let c = &frame.composite;
         let filters = [c.brighten, c.darken, c.solarize, c.invert];
@@ -771,14 +885,13 @@ impl Renderer {
             detail: self.detail,
             pad: 0,
             mask: [scale, offset, line, 0.0],
-            edge: lit,
+            edge: mask.map_or([0.0; 4], |m| m.edge),
         };
         self.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
-        let old = self.old.as_ref();
         for (programs, values) in [
             (Some(&self.programs), &frame.uniforms),
-            (old, &frame.old_uniforms),
+            (self.old.as_ref(), &frame.old_uniforms),
         ] {
             let buffer = programs.and_then(|p| p.uniforms.as_ref());
             if let (Some(buffer), Some(values)) = (buffer, values) {
@@ -787,47 +900,39 @@ impl Renderer {
             }
         }
         self.resources.write(&self.queue, &frame.blur);
+    }
 
-        // One layer is enough unless a preset is being replaced and at least one
-        // of the two has its own shader for the pass. Settings are already mixed.
-        // With two, the old preset is drawn first. Then the mask writes how far
-        // each pixel has changed over, from the map or else from a second copy
-        // of the mesh, and the new preset is mixed in by that.
+    /// Hand the frame's vertices to the GPU.
+    fn write_mesh(&mut self, frame: &Frame) -> Layers {
         let points = frame.mesh.iter().map(|[x, y, u, v]| [*x, *y, *u, *v, 1.0]);
         let mut mesh: Vec<MeshPoint> = points.collect();
-        let count = mesh.len();
         let every = (frame.grid[0] * frame.grid[1] * 6) as u32;
-        let whole: Layer = 0..every;
-        let [mut below, mut above]: [Layer; 2] = [0..0, 0..0];
+        let mut layers = Layers {
+            whole: 0..every,
+            below: 0..0,
+            above: 0..0,
+            copy: mesh.len(),
+            blending: self.old.is_some() && !frame.layers.is_empty(),
+        };
         // the list of all triangles only changes with the grid
         let mut list = Vec::new();
-        let blending = old.is_some() && !frame.layers.is_empty();
-        if self.grid != frame.grid || blending {
+        if self.grid != frame.grid || layers.blending {
             list = triangles(frame.grid, |_| true);
             self.grid = frame.grid;
         }
-        if blending {
+        if layers.blending {
             for (i, mix) in frame.mix.iter().enumerate() {
                 let [x, y, u, v, _] = mesh[i];
                 mesh.push([x, y, u, v, *mix]);
             }
             // each preset is only drawn where some of it shows
             list.extend(triangles(frame.grid, |i| frame.layers[i] & 1 != 0));
-            below = every..list.len() as u32;
+            layers.below = every..list.len() as u32;
             list.extend(triangles(frame.grid, |i| frame.layers[i] & 2 != 0));
-            above = below.end..list.len() as u32;
+            layers.above = layers.below.end..list.len() as u32;
         }
         self.indices
             .write(&self.device, &self.queue, bytemuck::cast_slice(&list));
-        let layers = |pass: fn(&Programs) -> &Option<custom::Pass>| {
-            let new = pass(&self.programs).as_ref();
-            match old.filter(|_| blending).map(|o| pass(o).as_ref()) {
-                Some(old) if old.is_some() || new.is_some() => {
-                    vec![(old, below.clone()), (new, above.clone())]
-                }
-                _ => vec![(new, whole.clone())],
-            }
-        };
         let [before, after] = [&frame.before_warp, &frame.after_warp].map(|b| {
             b.vertices
                 .iter()
@@ -842,91 +947,49 @@ impl Renderer {
         for (buffer, data) in self.vertices.iter_mut().zip(data) {
             buffer.write(&self.device, &self.queue, data);
         }
+        layers
+    }
 
-        let (prev, next) = (self.previous, 1 - self.previous);
-        let [prev_view, next_view] = [prev, next].map(|i| &self.targets.views[i]);
-        let prev_group = &self.targets.groups[prev][frame.wrap as usize];
-        let mut enc = self.device.create_command_encoder(&Default::default());
-
-        if !frame.before_warp.draws.is_empty() {
-            let mut pass = begin(&mut enc, prev_view, wgpu::LoadOp::Load);
-            // cannot read the texture being drawn on, so bind the other one
-            pass.set_bind_group(0, &self.targets.groups[next][0], &[]);
-            self.batch(&mut pass, &frame.before_warp, &self.vertices[0]);
-        }
-        {
-            let mut pass = begin(&mut enc, next_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
-            pass.set_vertex_buffer(0, self.vertices[1].buffer.slice(..));
-            pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
-            for (i, (program, range)) in layers(|p| &p.warp).into_iter().enumerate() {
-                if i == 1 {
-                    self.draw_mask(&mut pass, &self.mask[0], &above, count);
-                }
-                match program {
-                    Some(p) => {
-                        pass.set_pipeline(&p.pipelines[0]);
-                        pass.set_bind_group(0, &p.groups[prev], &[]);
-                    }
-                    None => {
-                        pass.set_pipeline(&self.warp);
-                        pass.set_bind_group(0, prev_group, &[]);
-                    }
-                }
-                pass.draw_indexed(range, 0, 0..1);
+    /// Draw the mesh once, or twice while one preset replaces another.
+    ///
+    /// One layer is enough unless at least one of the two presets has its own
+    /// shader for the pass. Settings are already mixed. With two, the old preset
+    /// is drawn first. Then the mask writes how far each pixel has changed over,
+    /// from the map or else from the copy of the mesh, and the new preset is
+    /// mixed in by that.
+    fn draw_layers(&self, pass: &mut wgpu::RenderPass, layers: &Layers, stage: Stage) {
+        pass.set_vertex_buffer(0, self.vertices[1].buffer.slice(..));
+        pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
+        let draw = |pass: &mut wgpu::RenderPass, own: Option<&custom::Pass>, layer: &Layer| {
+            let (pipeline, group) = match own {
+                Some(p) => (&p.pipelines[stage.pipeline], &p.groups[stage.reads]),
+                None => stage.standard,
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.draw_indexed(layer.clone(), 0, 0..1);
+        };
+        let new = (stage.own)(&self.programs).as_ref();
+        let old = self.old.as_ref().filter(|_| layers.blending);
+        let old = old.map(|o| (stage.own)(o).as_ref());
+        match old {
+            Some(old) if old.is_some() || new.is_some() => {
+                draw(pass, old, &layers.below);
+                self.draw_mask(pass, stage.mask, &layers.above, layers.copy);
+                draw(pass, new, &layers.above);
                 // A shader may leave pixels out. Those still hold what the mask
                 // wrote, and the picture must not stay partly clear there.
-                if i == 1 && program.is_some() {
-                    self.draw_mask(&mut pass, &self.opaque[0], &above, 0);
+                if new.is_some() {
+                    self.draw_mask(pass, stage.opaque, &layers.above, 0);
                 }
             }
-            // textured shapes always wrap
-            pass.set_bind_group(0, &self.targets.groups[prev][1], &[]);
-            self.batch(&mut pass, &frame.after_warp, &self.vertices[2]);
+            _ => draw(pass, new, &layers.whole),
         }
-        // MilkDrop blurs the frame before the warp, not after it
-        let readers: Vec<_> = [Some(&self.programs), old].into_iter().flatten().collect();
-        self.resources.blur(&mut enc, &readers, prev);
-        {
-            let to = self.glow.as_ref().map_or(output, |g| &g.scene);
-            let glows = self.glow.is_some() as usize;
-            let mut pass = begin(&mut enc, to, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
-            pass.set_vertex_buffer(0, self.vertices[1].buffer.slice(..));
-            pass.set_index_buffer(self.indices.buffer.slice(..), wgpu::IndexFormat::Uint32);
-            for (i, (program, range)) in layers(|p| &p.composite).into_iter().enumerate() {
-                if i == 1 {
-                    self.draw_mask(&mut pass, &self.mask[1 - glows], &above, count);
-                }
-                match program {
-                    Some(p) => {
-                        pass.set_pipeline(&p.pipelines[glows]);
-                        pass.set_bind_group(0, &p.groups[next], &[]);
-                    }
-                    None => {
-                        pass.set_pipeline(&self.composite[glows]);
-                        pass.set_bind_group(0, &self.targets.groups[next][1], &[]);
-                    }
-                }
-                pass.draw_indexed(range, 0, 0..1);
-                if i == 1 && program.is_some() {
-                    self.draw_mask(&mut pass, &self.opaque[1 - glows], &above, 0);
-                }
-            }
-            if blending && lit[3] > 0.0 {
-                pass.set_pipeline(&self.edge[glows]);
-                pass.set_bind_group(0, &self.order.group, &[]);
-                pass.draw_indexed(above.clone(), 0, 0..1);
-            }
-        }
-        if let Some(glow) = &self.glow {
-            glow.draw(&mut enc, output);
-        }
-        self.queue.submit([enc.finish()]);
-        self.previous = next;
     }
 
     /// Write how far the pixels of these triangles have changed over, or with
-    /// another pipeline that they are opaque. The copy of the mesh that says how
-    /// far starts at vertex `copy`.
+    /// another pipeline that they are opaque or lit. `copy` is the vertex at
+    /// which the copy of the mesh to use starts.
     fn draw_mask(
         &self,
         pass: &mut wgpu::RenderPass,
@@ -971,4 +1034,28 @@ fn begin<'a>(
         })],
         ..Default::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::half;
+
+    #[test]
+    fn numbers_become_16_bit_floats() {
+        for (v, want) in [
+            (0.0, 0),
+            (1.0, 0x3c00),
+            (0.5, 0x3800),
+            (0.75, 0x3a00),
+            // the smallest normal number, one below it, and the smallest of all
+            (2f32.powi(-14), 0x0400),
+            (2f32.powi(-15), 0x0200),
+            (2f32.powi(-24), 1),
+            (2f32.powi(-26), 0),
+            (-1.0, 0),
+            (7.0, 0x3c00),
+        ] {
+            assert_eq!(half(v), want, "{v}");
+        }
+    }
 }

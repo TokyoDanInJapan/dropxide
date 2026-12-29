@@ -6,6 +6,8 @@
 
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/tool.rs"]
+mod tool;
 
 use std::{error::Error, fs, path::Path, time::Instant};
 
@@ -36,12 +38,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     args.drain(..enhanced as usize);
     let [out, frames, size, presets @ ..] = &args[..] else {
         return Err(
-            "usage: snapshot [--glow] [--enhanced] <out-dir> <frames> <width>x<height> <preset>..."
+            "usage: snapshot [--glow] [--enhanced[=<detail>]] <out-dir> <frames> <width>x<height> <file>..."
                 .into(),
         );
     };
-    let (w, h) = size.split_once('x').ok_or("size must look like 640x480")?;
-    let (w, h, frames) = (w.parse()?, h.parse()?, frames.parse()?);
+    let (size, frames) = (tool::parse_size(size)?, frames.parse()?);
     fs::create_dir_all(out)?;
     let gpu = common::gpu();
     let (images, presets): (Vec<_>, Vec<_>) = presets.iter().partition(|p| p.ends_with(".png"));
@@ -49,8 +50,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let images = images.collect::<Result<Vec<_>, _>>()?;
     for path in presets {
         let name = Path::new(path).file_stem().ok_or("not a file")?;
-        let text = String::from_utf8_lossy(&fs::read(path)?).into_owned();
-        let mut o = common::Offscreen::new(gpu.clone(), &text, [w, h], false);
+        let text = tool::read_preset(path)?;
+        let mut o = common::Offscreen::new(gpu.clone(), &text, size, false);
         o.engine.set_enhanced(enhanced);
         o.renderer.set_detail(detail);
         if glow {
@@ -69,10 +70,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         for image in o.renderer.missing_images() {
             println!("  image not supplied: {image}");
         }
-        let file = fs::File::create(Path::new(out).join(format!("{}.png", name.display())))?;
-        let mut png = png::Encoder::new(file, w, h);
-        png.set_color(png::ColorType::Rgba);
-        png.write_header()?.write_image_data(&img)?;
+        tool::write_png(out, name.display(), size, &img)?;
     }
     Ok(())
 }

@@ -27,9 +27,12 @@
 
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/tool.rs"]
+mod tool;
 
 use milkdroxide_core::blend::Kind;
-use std::{error::Error, fs, path::Path, time::Instant};
+use std::{error::Error, fs, time::Instant};
+use tool::{seen, Changes, Sums, DARK, LEAST_LIGHT, LEAST_RED};
 
 /// How long the old preset plays first, and how long the change takes.
 const BEFORE: usize = 240;
@@ -47,12 +50,7 @@ const KEPT: usize = 8;
 
 /// Counts the flashes of each pixel in one measure, such as luminance.
 struct Flashes {
-    /// The least a value must change by to count.
-    least: f32,
-    /// The lowest and highest value since the last change that counted.
-    range: Vec<[f32; 2]>,
-    /// Whether the last change that counted went up, down or neither.
-    way: Vec<i8>,
+    changes: Changes,
     /// The frames of the last changes that counted, newest first.
     when: Vec<[u16; KEPT]>,
     /// The most flashes in any second.
@@ -63,36 +61,21 @@ struct Flashes {
 impl Flashes {
     fn new(least: f32) -> Self {
         Self {
-            least,
-            range: Vec::new(),
-            way: Vec::new(),
+            changes: Changes::new(least),
             when: Vec::new(),
             most: Vec::new(),
             frame: 0,
         }
     }
 
-    /// Add a frame. A change only counts if `allowed` says so for the lower and
-    /// the higher value and for the pixel.
-    fn add(&mut self, values: &[f32], allowed: impl Fn(f32, f32, usize) -> bool) {
-        if self.range.is_empty() {
-            self.range = values.iter().map(|v| [*v; 2]).collect();
-            self.way = vec![0; values.len()];
-            self.when = vec![[0; KEPT]; values.len()];
-            self.most = vec![0; values.len()];
-        }
+    /// Add a frame. See [`Changes::add`].
+    fn add(&mut self, values: &[f32], allowed: impl Fn(f32, usize) -> bool) {
+        self.when.resize(values.len(), [0; KEPT]);
+        self.most.resize(values.len(), 0);
         self.frame += 1;
         let second = common::FPS as u16;
-        for (i, v) in values.iter().copied().enumerate() {
-            let [low, high] = &mut self.range[i];
-            (*low, *high) = (low.min(v), high.max(v));
-            let up = self.way[i] <= 0 && v - *low >= self.least && allowed(*low, v, i);
-            let down = self.way[i] >= 0 && *high - v >= self.least && allowed(v, *high, i);
-            if !(up || down) {
-                continue;
-            }
-            self.way[i] = if up { 1 } else { -1 };
-            self.range[i] = [v; 2];
+        let changes = self.changes.add(values, allowed);
+        for (i, _) in changes.iter().enumerate().filter(|(_, c)| **c != 0) {
             let when = &mut self.when[i];
             when.rotate_right(1);
             when[0] = self.frame;
@@ -105,32 +88,13 @@ impl Flashes {
     /// The share of pixels that flashed at least `times` in a second, over the
     /// whole picture and over the worst field of it.
     fn share(&self, times: u8, [w, h]: [usize; 2]) -> [f32; 2] {
-        // how many such pixels are above and to the left of each place
-        let mut sums = vec![0u32; (w + 1) * (h + 1)];
-        for y in 0..h {
-            for x in 0..w {
-                let here = (self.most[y * w + x] >= times) as u32;
-                sums[(y + 1) * (w + 1) + x + 1] =
-                    here + sums[y * (w + 1) + x + 1] + sums[(y + 1) * (w + 1) + x]
-                        - sums[y * (w + 1) + x];
-            }
-        }
-        let side = w.max(h) as f32 / 3.0;
-        let (fw, fh) = (
-            (side as usize).clamp(1, w),
-            ((side * 0.75) as usize).clamp(1, h),
-        );
-        let mut worst = 0;
-        for y in 0..=h - fh {
-            for x in 0..=w - fw {
-                let at = |x: usize, y: usize| sums[y * (w + 1) + x];
-                let inside = at(x + fw, y + fh) + at(x, y) - at(x + fw, y) - at(x, y + fh);
-                worst = worst.max(inside);
-            }
-        }
+        let sums = Sums::new(w, self.most.iter().map(|n| (*n >= times) as i32));
+        let field = tool::field([w, h]);
+        let places = (0..=h - field[1]).flat_map(|y| (0..=w - field[0]).map(move |x| [x, y]));
+        let worst = places.map(|at| sums.field(at, field)).max().unwrap_or(0);
         [
-            sums[sums.len() - 1] as f32 / (w * h) as f32,
-            worst as f32 / (fw * fh) as f32,
+            sums.field([0, 0], [w, h]) as f32 / (w * h) as f32,
+            worst as f32 / (field[0] * field[1]) as f32,
         ]
     }
 }
@@ -138,6 +102,7 @@ impl Flashes {
 /// What a change does to the eye: see the top of this file.
 struct Steadiness {
     size: [usize; 2],
+    table: [f32; 256],
     light: Flashes,
     red: Flashes,
     /// Whether each pixel has been saturated red yet.
@@ -150,8 +115,9 @@ impl Steadiness {
     fn new(size: [u32; 2]) -> Self {
         Self {
             size: size.map(|v| v as usize),
-            light: Flashes::new(0.1),
-            red: Flashes::new(20.0),
+            table: tool::linear(),
+            light: Flashes::new(LEAST_LIGHT),
+            red: Flashes::new(LEAST_RED),
             saturated: Vec::new(),
             mean: None,
             step: 0.0,
@@ -159,33 +125,23 @@ impl Steadiness {
     }
 
     fn add(&mut self, image: &[u8]) {
-        // from the sRGB that a screen is sent to light
-        let linear = |v: u8| {
-            let v = v as f32 / 255.0;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let table: Vec<f32> = (0..=255).map(linear).collect();
         let pixels = image
             .chunks(4)
-            .map(|p| [0, 1, 2].map(|c| table[p[c] as usize]));
+            .map(|p| seen([0, 1, 2].map(|c| self.table[p[c] as usize])));
         let (mut light, mut red) = (Vec::new(), Vec::new());
         self.saturated.resize(image.len() / 4, false);
-        for ([r, g, b], saturated) in pixels.zip(&mut self.saturated) {
-            light.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
-            red.push((r - g - b).max(0.0) * 320.0);
-            *saturated |= r / (r + g + b).max(1e-6) >= 0.8;
+        for (pixel, saturated) in pixels.zip(&mut self.saturated) {
+            light.push(pixel.light);
+            red.push(pixel.red);
+            *saturated |= pixel.saturated;
         }
         let mean = light.iter().sum::<f32>() / light.len() as f32;
         self.step = self.step.max((mean - self.mean.unwrap_or(mean)).abs());
         self.mean = Some(mean);
-        self.light.add(&light, |darker, _, _| darker < 0.8);
+        self.light.add(&light, |darker, _| darker < DARK);
         // this lets a few changes count that began after the red had gone
         let saturated = &self.saturated;
-        self.red.add(&red, |_, _, i| saturated[i]);
+        self.red.add(&red, |_, i| saturated[i]);
     }
 
     fn columns(&self) -> String {
@@ -230,8 +186,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let [out, size, from, to, kinds @ ..] = &args[..] else {
         return Err("usage: transitions [--classic] [--time] <out-dir> <width>x<height> <from> <to> [<kind>...]".into());
     };
-    let (w, h) = size.split_once('x').ok_or("size must look like 640x360")?;
-    let (w, h): (u32, u32) = (w.parse()?, h.parse()?);
+    let [w, h] = tool::parse_size(size)?;
     let named = |k: &String| Kind::named(k).ok_or(format!("no kind is called {k}"));
     let mut kinds = kinds.iter().map(named).collect::<Result<Vec<_>, _>>()?;
     if kinds.is_empty() {
@@ -241,8 +196,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             Kind::ALL.into()
         };
     }
-    let read = |path: &String| fs::read(path).map(|t| String::from_utf8_lossy(&t).into_owned());
-    let (from, to) = (read(from)?, read(to)?);
+    let (from, to) = (tool::read_preset(from)?, tool::read_preset(to)?);
     fs::create_dir_all(out)?;
     let gpu = common::gpu();
     let start = |preset: &str| {
@@ -321,20 +275,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         if pictures.is_empty() {
             continue;
         }
-        let [tw, th] = small;
-        let across = if tw > th { 3 } else { 6 };
-        let down = pictures.len() as u32 / across;
-        let row = tw as usize * 4;
-        let mut sheet = Vec::with_capacity(pictures.len() * row * th as usize);
-        for line in 0..down * th {
-            for picture in &pictures[(line / th * across) as usize..][..across as usize] {
-                sheet.extend_from_slice(&picture[(line % th) as usize * row..][..row]);
-            }
-        }
-        let file = fs::File::create(Path::new(out).join(format!("{kind:?}.png")))?;
-        let mut png = png::Encoder::new(file, tw * across, th * down);
-        png.set_color(png::ColorType::Rgba);
-        png.write_header()?.write_image_data(&sheet)?;
+        let across = if small[0] > small[1] { 3 } else { 6 };
+        let (sheet, size) = tool::sheet(&pictures, small, across);
+        tool::write_png(out, format!("{kind:?}"), size, &sheet)?;
     }
     Ok(())
 }
