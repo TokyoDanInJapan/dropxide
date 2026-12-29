@@ -9,25 +9,36 @@ fDecay=0.970
 zoom=1.000
 warp=0.000
 bTexWrap=0
+wavecode_0_enabled=1
+wavecode_0_bSpectrum=1
+wavecode_0_samples=512
+wavecode_0_scaling=1.000
+wavecode_0_smoothing=0.000
+wave_0_per_point1=// this wave draws nothing. It stores the spectrum for the frame equations
+wave_0_per_point2=gmegabuf(16384 + int(sample*511 + 0.5)) = value1 + value2;
+wave_0_per_point3=x = 0.5; y = 0.5; a = 0;
 per_frame_1=dt = min(60/fps, 4);
-per_frame_2=level = level + (bass - level)*(1 - pow(0.96, dt));
-per_frame_3=beat = above(bass, level*1.25 + 0.1)*above(time, last + 0.25);
-per_frame_4=last = if(beat, time, last);
-per_frame_5=pulse = max(pulse*pow(0.93, dt), beat);
-per_frame_6=rise = rise + (pulse - rise)*(1 - pow(0.8, dt));
-per_frame_7=q1 = rise;
-per_frame_8=ease = 1 - pow(0.95, dt);
-per_frame_9=middle = middle + (min(mid_att, 2) - middle)*ease;
-per_frame_10=high = high + (min(treb_att, 2) - high)*ease;
-per_frame_11=q2 = middle; q3 = high;
-per_frame_12=boil = boil + (0.004 + 0.006*middle)*dt;
-per_frame_13=q4 = boil;
-per_frame_14=q5 = dt;
-per_frame_15=// a dark planet crosses once a minute
-per_frame_16=pass = time*0.0165 + 0.25;
-per_frame_17=pass = pass - int(pass);
-per_frame_18=q6 = -1.0 + 2.2*pass; q7 = 0.16 - 0.35*pass;
-per_frame_19=q8 = time*0.02;
+per_frame_2=kick = gmegabuf(16385) + gmegabuf(16386) + gmegabuf(16387);
+per_frame_3=level = level + (kick - level)*(1 - pow(0.96, dt));
+per_frame_4=beat = above(kick, level*1.65 + 0.005)*above(time, last + 0.2);
+per_frame_5=last = if(beat, time, last);
+per_frame_6=pulse = max(pulse*pow(0.93, dt), beat);
+per_frame_7=rise = rise + (pulse - rise)*(1 - pow(0.8, dt));
+per_frame_8=q1 = rise;
+per_frame_9=ease = 1 - pow(0.95, dt);
+per_frame_10=middle = middle + (min(mid_att, 2) - middle)*ease;
+per_frame_11=high = high + (min(treb_att, 2) - high)*ease;
+per_frame_12=q2 = middle; q3 = high;
+per_frame_13=boil = boil + (0.004 + 0.006*middle)*dt;
+per_frame_14=// every noise coordinate made from this repeats after 200
+per_frame_15=boil = boil - 200*above(boil, 200);
+per_frame_16=q4 = boil;
+per_frame_17=q5 = dt;
+per_frame_18=// a dark planet crosses once a minute
+per_frame_19=pass = time*0.0165 + 0.25;
+per_frame_20=pass = pass - int(pass);
+per_frame_21=q6 = -1.0 + 2.2*pass; q7 = 0.16 - 0.35*pass;
+per_frame_22=q8 = time*0.02;
 warp_1=`// the corona streams away from the star, and carries each burst outwards
 warp_2=`shader_body
 warp_3=`{
@@ -37,7 +48,7 @@ warp_6=`    float r = length(p);
 warp_7=`    float2 way = p/max(r, 0.001);
 warp_8=`    float2 bend = float2(-way.y, way.x)*(tex2D(sampler_noise_mq, p*0.05 + q8*0.05).x - 0.5)*0.006;
 warp_9=`    float2 at = uv_orig - (way*0.0045 + bend)*q5*aspect.zw;
-warp_10=`    ret = tex2D(sampler_main, at).xyz*(1 - 0.035*q5);
+warp_10=`    ret = tex2D(sampler_main, at).xyz*pow(0.965, q5);
 warp_11=`    // arcs start at the edge, where the noise around it is strong
 warp_12=`    float jet = tex3D(sampler_noisevol_hq, float3(way*0.35, q4*0.16)).x;
 warp_13=`    float fine = tex3D(sampler_noisevol_hq, float3(way*1.3, q4*0.3 + 0.5)).y;

@@ -11,6 +11,7 @@ zoom=1.000
 warp=0.000
 wavecode_0_enabled=1
 wavecode_0_bAdditive=1
+wavecode_0_bDrawThick=1
 wavecode_0_samples=512
 wavecode_0_scaling=1.000
 wavecode_0_smoothing=0.500
@@ -20,18 +21,19 @@ wave_0_per_point3=ring = int(k/64); col = k % 64;
 wave_0_per_point4=c = min(max(col - 1, 0), 61);
 wave_0_per_point5=turn = c*0.1030030;
 wave_0_per_point6=// each orbit is a string that rings with the sound, as loudly as its own part of the music
-wave_0_per_point7=band = if(equal(ring % 3, 0), q4, if(equal(ring % 3, 1), q5, q6));
-wave_0_per_point8=join = min(1, min(c, 61 - c)/6);
-wave_0_per_point9=dist = 0.19 + ring*0.075 + 0.030*value1*band*join;
-wave_0_per_point10=tilt = 0.34 + 0.05*sin(ring*1.3 + q3);
-wave_0_per_point11=px = dist*cos(turn); py = dist*sin(turn)*tilt;
-wave_0_per_point12=lean = 0.22*sin(ring*0.8 + q3*0.7);
-wave_0_per_point13=x = 0.5 + (px*cos(lean) - py*sin(lean))/q9;
-wave_0_per_point14=y = 0.5 + (px*sin(lean) + py*cos(lean))/q9;
-wave_0_per_point15=// each has a little of its planet's colour
-wave_0_per_point16=hue = ring*0.9;
-wave_0_per_point17=r = 0.80 + 0.20*sin(hue); g = 0.62 + 0.20*sin(hue + 2); b = 0.40 + 0.30*sin(hue + 4);
-wave_0_per_point18=a = (0.11 + 0.14*equal(c % 4, 0) + 0.22*min(band*0.5, 1))*above(col, 0)*below(col, 63);
+wave_0_per_point7=// its own band of notes also widens it. gmegabuf(16900) to (16907) hold the eight bands
+wave_0_per_point8=band = gmegabuf(16900 + ring);
+wave_0_per_point9=join = min(1, min(c, 61 - c)/6);
+wave_0_per_point10=dist = 0.19 + ring*0.075 + 0.030*band + 0.05*value1*band*join;
+wave_0_per_point11=tilt = 0.34 + 0.05*sin(ring*1.3 + q3);
+wave_0_per_point12=px = dist*cos(turn); py = dist*sin(turn)*tilt;
+wave_0_per_point13=lean = 0.22*sin(ring*0.8 + q3*0.7);
+wave_0_per_point14=x = 0.5 + (px*cos(lean) - py*sin(lean))/q9;
+wave_0_per_point15=y = 0.5 + (px*sin(lean) + py*cos(lean))/q9;
+wave_0_per_point16=// each has a little of its planet's colour
+wave_0_per_point17=hue = ring*0.9;
+wave_0_per_point18=r = 0.62 + 0.38*sin(hue); g = 0.50 + 0.36*sin(hue + 2); b = 0.45 + 0.40*sin(hue + 4);
+wave_0_per_point19=a = min(min((0.09 + 0.10*equal(c % 4, 0) + 0.30*band)*q12, 0.7)*q14, 1)*above(col, 0)*below(col, 63);
 wavecode_1_enabled=1
 wavecode_1_bAdditive=1
 wavecode_1_bDrawThick=1
@@ -44,14 +46,24 @@ wave_1_per_point3=join = min(1, min(sample, 1 - sample)*12);
 wave_1_per_point4=dist = 0.066 + 0.010*q1 + 0.05*value1*join;
 wave_1_per_point5=x = 0.5 + dist*cos(turn)/q9;
 wave_1_per_point6=y = 0.5 + dist*sin(turn)/q9;
-wave_1_per_point7=r = 1; g = 0.72; b = 0.3; a = 0.8;
+wave_1_per_point7=r = 1; g = 0.72; b = 0.3; a = min(0.8*q14, 1);
+wavecode_3_enabled=1
+wavecode_3_bSpectrum=1
+wavecode_3_samples=512
+wavecode_3_scaling=1.000
+wavecode_3_smoothing=0.000
+wave_3_per_point1=// this wave draws nothing. It stores the spectrum in gmegabuf(16384) to (16895)
+wave_3_per_point2=k = int(sample*511 + 0.5);
+wave_3_per_point3=gmegabuf(16384 + k) = value1 + value2;
+wave_3_per_point4=x = 0.5; y = 0.5;
+wave_3_per_point5=a = 0;
 shapecode_0_enabled=1
 shapecode_0_additive=1
 shapecode_0_border_a=0.0
 shapecode_0_sides=48
 shape_0_per_frame1=rad = (0.13 + 0.05*q1)*q11;
 shape_0_per_frame2=r = 1; g = 0.70; b = 0.28; r2 = 1; g2 = 0.25; b2 = 0.05;
-shape_0_per_frame3=a = 0.30 + 0.12*q1; a2 = 0;
+shape_0_per_frame3=a = min((0.30 + 0.12*q1)*q14, 1); a2 = 0;
 shapecode_1_enabled=1
 shapecode_1_num_inst=8
 shapecode_1_sides=32
@@ -61,19 +73,20 @@ shapecode_1_thickOutline=0
 shape_1_per_frame1=// planets: the clockwork moves on one notch at each beat, the inner ones furthest
 shape_1_per_frame2=ring = instance;
 shape_1_per_frame3=turn = q2*(8 - ring)*0.130900 + ring*2.1;
-shape_1_per_frame4=dist = 0.19 + ring*0.075;
-shape_1_per_frame5=tilt = 0.34 + 0.05*sin(ring*1.3 + q3);
-shape_1_per_frame6=px = dist*cos(turn); py = dist*sin(turn)*tilt;
-shape_1_per_frame7=lean = 0.22*sin(ring*0.8 + q3*0.7);
-shape_1_per_frame8=x = 0.5 + (px*cos(lean) - py*sin(lean))/q8;
-shape_1_per_frame9=y = 0.5 + (px*sin(lean) + py*cos(lean))/q7;
-shape_1_per_frame10=band = if(equal(ring % 3, 0), q4, if(equal(ring % 3, 1), q5, q6));
-shape_1_per_frame11=rad = (0.030 + 0.022*(0.5 + 0.5*sin(ring*2.7)) + 0.012*band)*(1.1 - 0.5*sin(turn))*q11;
-shape_1_per_frame12=hue = ring*0.9;
-shape_1_per_frame13=r = 0.62 + 0.38*sin(hue); g = 0.58 + 0.36*sin(hue + 2); b = 0.60 + 0.40*sin(hue + 4);
-shape_1_per_frame14=r2 = r*0.22; g2 = g*0.18; b2 = b*0.32;
-shape_1_per_frame15=a = 1; a2 = 1;
-shape_1_per_frame16=border_r = 1; border_g = 0.85; border_b = 0.55;
+shape_1_per_frame4=// each planet swells with its own band of notes, and its orbit widens
+shape_1_per_frame5=band = gmegabuf(16900 + ring);
+shape_1_per_frame6=dist = 0.19 + ring*0.075 + 0.030*band;
+shape_1_per_frame7=tilt = 0.34 + 0.05*sin(ring*1.3 + q3);
+shape_1_per_frame8=px = dist*cos(turn); py = dist*sin(turn)*tilt;
+shape_1_per_frame9=lean = 0.22*sin(ring*0.8 + q3*0.7);
+shape_1_per_frame10=x = 0.5 + (px*cos(lean) - py*sin(lean))/q8;
+shape_1_per_frame11=y = 0.5 + (px*sin(lean) + py*cos(lean))/q7;
+shape_1_per_frame12=rad = (0.026 + 0.018*(0.5 + 0.5*sin(ring*2.7)) + 0.050*band)*(1.1 - 0.5*sin(turn))*q11;
+shape_1_per_frame13=hue = ring*0.9;
+shape_1_per_frame14=r = 0.62 + 0.38*sin(hue); g = 0.58 + 0.36*sin(hue + 2); b = 0.60 + 0.40*sin(hue + 4);
+shape_1_per_frame15=r2 = r*(0.22 + 0.25*band); g2 = g*(0.18 + 0.25*band); b2 = b*(0.32 + 0.25*band);
+shape_1_per_frame16=a = 1; a2 = 1;
+shape_1_per_frame17=border_r = 1; border_g = 0.85; border_b = 0.55;
 shapecode_2_enabled=1
 shapecode_2_num_inst=16
 shapecode_2_sides=12
@@ -81,40 +94,67 @@ shapecode_2_additive=1
 shapecode_2_border_a=0.0
 shape_2_per_frame1=// two moons for every planet
 shape_2_per_frame2=ring = int(instance/2);
-shape_2_per_frame3=turn = q2*(8 - ring)*0.130900 + ring*2.1;
-shape_2_per_frame4=dist = 0.19 + ring*0.075;
-shape_2_per_frame5=tilt = 0.34 + 0.05*sin(ring*1.3 + q3);
-shape_2_per_frame6=px = dist*cos(turn); py = dist*sin(turn)*tilt;
-shape_2_per_frame7=lean = 0.22*sin(ring*0.8 + q3*0.7);
-shape_2_per_frame8=own = q2*0.785398*(1 + (instance % 2)) + instance*1.9;
-shape_2_per_frame9=far = 0.058 + 0.014*(instance % 2);
-shape_2_per_frame10=x = 0.5 + (px*cos(lean) - py*sin(lean) + far*cos(own))/q8;
-shape_2_per_frame11=y = 0.5 + (px*sin(lean) + py*cos(lean) + far*sin(own)*0.5)/q7;
-shape_2_per_frame12=rad = 0.009*q11;
-shape_2_per_frame13=r = 1; g = 0.95; b = 0.8; r2 = 1; g2 = 0.8; b2 = 0.5;
-shape_2_per_frame14=a = 1; a2 = 0.1;
+shape_2_per_frame3=band = gmegabuf(16900 + ring);
+shape_2_per_frame4=turn = q2*(8 - ring)*0.130900 + ring*2.1;
+shape_2_per_frame5=dist = 0.19 + ring*0.075 + 0.030*band;
+shape_2_per_frame6=tilt = 0.34 + 0.05*sin(ring*1.3 + q3);
+shape_2_per_frame7=px = dist*cos(turn); py = dist*sin(turn)*tilt;
+shape_2_per_frame8=lean = 0.22*sin(ring*0.8 + q3*0.7);
+shape_2_per_frame9=own = q2*0.785398*(1 + (instance % 2)) + instance*1.9;
+shape_2_per_frame10=far = 0.058 + 0.014*(instance % 2) + 0.045*band;
+shape_2_per_frame11=x = 0.5 + (px*cos(lean) - py*sin(lean) + far*cos(own))/q8;
+shape_2_per_frame12=y = 0.5 + (px*sin(lean) + py*cos(lean) + far*sin(own)*0.5)/q7;
+shape_2_per_frame13=rad = (0.009 + 0.006*band)*q11;
+shape_2_per_frame14=r = 1; g = 0.95; b = 0.8; r2 = 1; g2 = 0.8; b2 = 0.5;
+shape_2_per_frame15=a = min(q14, 1); a2 = min(0.1*q14, 1);
 per_frame_1=dt = min(60/fps, 4);
-per_frame_2=level = level + (bass - level)*(1 - pow(0.96, dt));
-per_frame_3=beat = above(bass, level*1.25 + 0.1)*above(time, last + 0.25);
-per_frame_4=last = if(beat, time, last);
-per_frame_5=pulse = max(pulse*pow(0.92, dt), beat);
-per_frame_6=q1 = pulse;
-per_frame_7=// a spring pulls the wheels to the next notch and lets them settle
-per_frame_8=notch = notch + beat;
-per_frame_9=// whole steps of a sixtieth of a second, so that it runs alike on every screen
-per_frame_10=owed = owed + dt;
-per_frame_11=steps = int(owed);
-per_frame_12=owed = owed - steps;
-per_frame_13=loop(steps, speed = speed*0.80 + (notch - place)*0.055; place = place + speed);
-per_frame_14=q2 = place;
-per_frame_15=q3 = time*0.09;
-per_frame_16=q4 = bass_att; q5 = mid_att; q6 = treb_att;
-per_frame_17=q7 = aspectx; q8 = aspecty;
-per_frame_18=// waves are drawn in a square as wide as the longer side of the screen
-per_frame_19=q9 = aspectx*aspecty;
-per_frame_20=q10 = place*0.0654498 - time*0.01;
-per_frame_21=// shapes are not corrected on a tall screen, where they would be too large
-per_frame_22=q11 = 1/sqrt(aspectx);
+per_frame_2=// a beat is the lowest notes well above their recent level. bass would also hear the hi-hat
+per_frame_3=kick = gmegabuf(16385) + gmegabuf(16386) + gmegabuf(16387);
+per_frame_4=beat = above(kick, 1.65*level + 0.001)*above(time, last + 0.20);
+per_frame_5=level = level + (kick - level)*(1 - pow(0.96, dt));
+per_frame_6=last = if(beat, time, last);
+per_frame_7=pulse = max(pulse*pow(0.92, dt), beat);
+per_frame_8=q1 = pulse;
+per_frame_9=// a spring pulls the wheels to the next notch and lets them settle
+per_frame_10=notch = notch + beat;
+per_frame_11=// whole steps of a sixtieth of a second, so that it runs alike on every screen
+per_frame_12=owed = owed + dt;
+per_frame_13=steps = int(owed);
+per_frame_14=owed = owed - steps;
+per_frame_15=loop(steps, speed = speed*0.80 + (notch - place)*0.055; place = place + speed);
+per_frame_16=q2 = place;
+per_frame_17=q3 = time*0.09;
+per_frame_18=q7 = aspectx; q8 = aspecty;
+per_frame_19=// waves are drawn in a square as wide as the longer side of the screen
+per_frame_20=q9 = aspectx*aspecty;
+per_frame_21=q10 = place*0.0654498 - time*0.01;
+per_frame_22=// shapes are not corrected on a tall screen, where they would be too large
+per_frame_23=q11 = 1/sqrt(aspectx);
+per_frame_24=// thin lines are fainter on a large screen, so brighten them there
+per_frame_25=q12 = min(max(pixelsy/450, 1), 2.4);
+per_frame_26=q13 = time - last;
+per_frame_27=// trails fade as quickly on every screen, and what is drawn each frame is scaled to match
+per_frame_28=decay = pow(0.82, dt);
+per_frame_29=q14 = (1 - pow(0.82, dt))/0.18;
+per_frame_30=// eight bands of the spectrum, which meet at these notes. Each is measured partly against its own
+per_frame_31=// loudest of late, rises quickly and sinks slowly
+per_frame_32=megabuf(20) = 1; megabuf(21) = 3; megabuf(22) = 6; megabuf(23) = 11; megabuf(24) = 20;
+per_frame_33=megabuf(25) = 36; megabuf(26) = 64; megabuf(27) = 115; megabuf(28) = 200;
+per_frame_34=peak = max(peak*pow(0.975, dt), 0.001);
+per_frame_35=top = 0; n = 0;
+per_frame_36=loop(8,
+per_frame_37=  from = megabuf(20 + n); count = megabuf(21 + n) - from;
+per_frame_38=  now = 0; i = 0;
+per_frame_39=  loop(count, now = now + gmegabuf(16384 + from + i); i = i + 1);
+per_frame_40=  now = max(now, 0)/count;
+per_frame_41=  top = max(top, now);
+per_frame_42=  own = max(megabuf(40 + n)*pow(0.975, dt), now);
+per_frame_43=  megabuf(40 + n) = own;
+per_frame_44=  now = min(pow(now/(0.6*own + 0.4*peak), 0.7), 1);
+per_frame_45=  was = gmegabuf(16900 + n);
+per_frame_46=  gmegabuf(16900 + n) = was + (now - was)*(1 - pow(if(above(now, was), 0.75, 0.93), dt));
+per_frame_47=  n = n + 1);
+per_frame_48=peak = max(peak, top);
 comp_1=`shader_body
 comp_2=`{
 comp_3=`    float2 p = (uv - 0.5)*aspect.xy;
@@ -137,7 +177,11 @@ comp_19=`    float rim = min(abs(far - 0.80), abs(far - 0.86));
 comp_20=`    float brass = max(1 - smoothstep(0.001, 0.004, rim), (1 - smoothstep(0.001, 0.003, tick))*step(0.835, far)*step(far, 0.86));
 comp_21=`    brass = max(brass, (1 - smoothstep(0.002, 0.005, long_tick))*step(0.80, far)*step(far, 0.86));
 comp_22=`    ret += float3(0.85, 0.60, 0.25)*brass*(0.40 + 0.25*q1);
-comp_23=`    float star = tex2D(sampler_noise_lq, p*1.1 + 0.3).y;
-comp_24=`    ret += smoothstep(0.93, 1.0, star)*0.35;
-comp_25=`    ret += tex2D(sampler_main, uv).xyz + GetBlur1(uv)*0.40 + GetBlur3(uv)*0.45;
-comp_26=`}
+comp_23=`    // each beat strikes a chime: a ring that runs from the sun to the brass rim
+comp_24=`    float struck = saturate(q13/0.42);
+comp_25=`    float chime = 1 - smoothstep(0.002, 0.007, abs(far - 0.08 - 0.74*struck));
+comp_26=`    ret += float3(1.0, 0.80, 0.45)*chime*0.55*(1 - 0.6*struck)*saturate((1 - struck)*8);
+comp_27=`    float star = tex2D(sampler_noise_lq, p*1.1 + 0.3).y;
+comp_28=`    ret += smoothstep(0.93, 1.0, star)*0.35;
+comp_29=`    ret += tex2D(sampler_main, uv).xyz + GetBlur1(uv)*0.40 + GetBlur3(uv)*0.45;
+comp_30=`}

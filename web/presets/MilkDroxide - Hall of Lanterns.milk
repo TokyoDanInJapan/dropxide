@@ -11,6 +11,14 @@ zoom=1.012
 warp=0.150
 ob_size=0.006
 ob_a=0.500
+wavecode_0_enabled=1
+wavecode_0_bSpectrum=1
+wavecode_0_samples=512
+wavecode_0_scaling=1.000
+wavecode_0_smoothing=0.000
+wave_0_per_point1=// this wave draws nothing. It stores the spectrum for the frame equations
+wave_0_per_point2=gmegabuf(16384 + int(sample*511 + 0.5)) = value1 + value2;
+wave_0_per_point3=x = 0.5; y = 0.5; a = 0;
 shapecode_0_enabled=1
 shapecode_0_additive=0
 shapecode_0_textured=1
@@ -22,14 +30,15 @@ shapecode_0_a=0.92
 shapecode_0_a2=0.92
 shape_0_per_frame1=// each lantern shows the whole hall inside it, slightly smaller
 shape_0_per_frame2=turn = q2 + instance*1.0472;
-shape_0_per_frame3=x = 0.5 + 0.30*cos(turn)/q8;
-shape_0_per_frame4=y = 0.5 + 0.30*sin(turn)/q7;
-shape_0_per_frame5=rad = 0.12 + 0.03*sin(time + instance*1.7) + 0.03*q1;
-shape_0_per_frame6=ang = -q2*1.5;
-shape_0_per_frame7=tex_zoom = 1.05; tex_ang = 0.4*sin(q2 + instance);
-shape_0_per_frame8=r = 1; g = 0.85 + 0.15*sin(instance*2); b = 0.7 + 0.3*cos(instance*2);
-shape_0_per_frame9=r2 = 0.9; g2 = 0.6; b2 = 0.9;
-shape_0_per_frame10=border_r = 1; border_g = 0.6 + 0.4*sin(turn); border_b = 0.25 + 0.25*cos(turn);
+shape_0_per_frame3=x = 0.5 + (0.31 + 0.03*q1)*cos(turn)/q8;
+shape_0_per_frame4=y = 0.5 + (0.31 + 0.03*q1)*sin(turn)/q7;
+shape_0_per_frame5=// each lantern swells with its own notes, from low to high round the ring
+shape_0_per_frame6=rad = 0.145 + 0.015*sin(time + instance*1.7) + 0.02*q1 + 0.065*gmegabuf(17010 + instance);
+shape_0_per_frame7=ang = -q2*1.5;
+shape_0_per_frame8=tex_zoom = 1.05; tex_ang = 0.4*sin(q2 + instance);
+shape_0_per_frame9=r = 1; g = 0.85 + 0.15*sin(instance*2); b = 0.7 + 0.3*cos(instance*2);
+shape_0_per_frame10=r2 = 0.9; g2 = 0.6; b2 = 0.9;
+shape_0_per_frame11=border_r = 1; border_g = 0.6 + 0.4*sin(turn); border_b = 0.25 + 0.25*cos(turn);
 shapecode_1_enabled=1
 shapecode_1_additive=1
 shapecode_1_border_a=0.000
@@ -42,17 +51,33 @@ shape_1_per_frame2=x = 0.5 + (0.08 + 0.05*q3)*cos(turn)/q8;
 shape_1_per_frame3=y = 0.5 + (0.08 + 0.05*q3)*sin(turn)/q7;
 shape_1_per_frame4=rad = 0.035 + 0.05*q1;
 shape_1_per_frame5=r = 1; g = 0.45 + 0.3*sin(instance + time); b = 0.15; r2 = 0.9; g2 = 0.1; b2 = 0.3;
-per_frame_1=// a beat is bass well above its recent level
+per_frame_1=// a beat is a kick drum well above its recent level: the lowest three bands of the spectrum
 per_frame_2=dt = min(60/fps, 4);
-per_frame_3=level = level + (bass - level)*(1 - pow(0.96, dt));
-per_frame_4=beat = above(bass, level*1.25 + 0.1)*above(time, last + 0.25);
-per_frame_5=last = if(beat, time, last);
-per_frame_6=pulse = max(pulse*pow(0.9, dt), beat);
-per_frame_7=q1 = pulse;
-per_frame_8=q2 = time*0.21;
-per_frame_9=q3 = treb_att;
-per_frame_10=q7 = aspectx; q8 = aspecty;
-per_frame_11=rot = 0.006*sin(time*0.2);
-per_frame_12=ob_r = 0.5 + 0.5*sin(time*0.5); ob_g = 0.3; ob_b = 0.5 + 0.5*cos(time*0.4);
+per_frame_3=kick = gmegabuf(16385) + gmegabuf(16386) + gmegabuf(16387);
+per_frame_4=level = level + (kick - level)*(1 - pow(0.96, dt));
+per_frame_5=beat = above(kick, level*1.65 + 0.005)*above(time, last + 0.2);
+per_frame_6=last = if(beat, time, last);
+per_frame_7=pulse = max(pulse*pow(0.9, dt), beat);
+per_frame_8=// ease into each swell, so that a beat grows and does not flash
+per_frame_9=swell = swell + (pulse - swell)*(1 - pow(0.85, dt));
+per_frame_10=q1 = swell;
+per_frame_11=q2 = time*0.21;
+per_frame_12=q3 = min(treb_att, 2);
+per_frame_13=// six ranges of notes, each measured against its own loudest of late. gmegabuf(17000) to (17005) keep
+per_frame_14=// those peaks, and (17010) to (17015) the size of each lantern, which grows quickly and shrinks slowly
+per_frame_15=n = 0;
+per_frame_16=loop(6,
+per_frame_17=  from = int(pow(2.6, n)) + 1; to = int(pow(2.6, n + 1)) + 1;
+per_frame_18=  now = 0; k = from;
+per_frame_19=  loop(to - from, now = now + gmegabuf(16384 + k); k = k + 1);
+per_frame_20=  now = now/(to - from);
+per_frame_21=  gmegabuf(17000 + n) = max(max(gmegabuf(17000 + n)*pow(0.985, dt), now), 0.001);
+per_frame_22=  now = min(now/gmegabuf(17000 + n), 1)*above(now, 0.0004);
+per_frame_23=  was = gmegabuf(17010 + n);
+per_frame_24=  gmegabuf(17010 + n) = was + (now - was)*(1 - pow(if(above(now, was), 0.70, 0.93), dt));
+per_frame_25=  n = n + 1);
+per_frame_26=q7 = aspectx; q8 = aspecty;
+per_frame_27=rot = 0.006*sin(time*0.2);
+per_frame_28=ob_r = 0.5 + 0.5*sin(time*0.5); ob_g = 0.3; ob_b = 0.5 + 0.5*cos(time*0.4);
 per_pixel_1=// the corridor narrows towards the middle
 per_pixel_2=zoom = zoom + 0.02*(rad - 0.4);

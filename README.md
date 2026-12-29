@@ -28,24 +28,24 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 
 | Preset | Features |
 | --- | --- |
-| Borealis | 2D noise, `hue_shader` and a composite shader that adds a reflection |
+| Borealis | A composite shader that draws mountains from a recording of the track in `gmegabuf`, above a lake with waves |
 | Cloud Tunnel | 3D noise and a loop in the warp shader |
-| Echo Crater | Rings of 64 points that carry the spectrum outwards, kept in `gmegabuf` |
+| Echo Crater | A composite shader that traces a crater in 3D, while the warp shader rolls each sound outwards as a wall |
 | Ferrofluid | A composite shader that traces magnetic liquid in 3D, drawn up into spikes by 12 bands of the spectrum |
-| Firefly Physics | 512 dots that keep their position and speed in `megabuf`, with motion vectors |
+| Firefly Physics | 512 dots that keep their position and speed in `megabuf`, with motion vectors and a glow that suits any screen size |
 | Folded Glass | A kaleidoscope whose mirrors change with the mid notes |
 | Fractal Weather | A Julia set with feedback |
-| Hall of Lanterns | Repeated shapes that contain the whole picture |
+| Hall of Lanterns | Repeated shapes that contain the whole picture, each growing with its own range of notes |
 | Ink Garden | Ink that soaks up light on white paper, carried by 2D noise |
-| Iron Garden | Repeated shapes, lit as liquid metal |
+| Iron Garden | Repeated shapes, lit as liquid metal, on twelve stems that grow with their own notes |
 | Knot Theory | Custom waves drawn as knots in 3D, which change shape every eight beats |
-| Midnight Drive | A composite shader that draws the picture as a road, with tiles lit by the spectrum |
+| Midnight Drive | A composite shader that traces a road of tiles in 3D. The spectrum lights them, raises them and lowers them |
 | Millennium | MilkDrop 1 features only: waves, video echo, borders and per-pixel equations |
 | Negative Space | Cut paper made only from shapes, with no shaders or feedback |
-| Orrery | Planets driven by a spring that moves on one notch at each beat |
-| Rainy Window | Drops that bend the light of blurred street lamps |
-| Rose Window | Stained glass whose rings follow different notes, with shafts of light |
-| Silk Attractor | 2,048 dots that follow an equation, lit as cloth |
+| Orrery | Planets that grow with their own notes, driven by a spring that moves on one notch at each beat |
+| Rainy Window | Drops that bend the light of a city passing by, drawn with 97 custom shapes |
+| Rose Window | Stained glass whose rings turn and open with different notes, with shafts of light |
+| Silk Attractor | 2,048 dots that follow an equation, lit as cloth that the music folds |
 | Slow Star | 3D noise wrapped round a star, with a corona made by feedback |
 | Tide Pool | Patterns that grow from blurred copies of the picture |
 
