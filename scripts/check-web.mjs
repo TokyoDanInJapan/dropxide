@@ -24,6 +24,24 @@ const chrome = spawn(process.env.CHROME ?? "chromium", [
   "--window-size=640,560", "about:blank",
 ], { stdio: ["ignore", "ignore", "pipe"] });
 
+// a WAV file of `seconds` without sound
+function silence(seconds) {
+  const wave = Buffer.alloc(44 + seconds * 8000, 128);
+  wave.write("RIFF");
+  wave.writeUInt32LE(wave.length - 8, 4);
+  wave.write("WAVEfmt ", 8);
+  wave.writeUInt32LE(16, 16);
+  wave.writeUInt16LE(1, 20); // uncompressed
+  wave.writeUInt16LE(1, 22); // mono
+  wave.writeUInt32LE(8000, 24);
+  wave.writeUInt32LE(8000, 28);
+  wave.writeUInt16LE(1, 32);
+  wave.writeUInt16LE(8, 34);
+  wave.write("data", 36);
+  wave.writeUInt32LE(seconds * 8000, 40);
+  return wave;
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = false;
 try {
@@ -46,9 +64,11 @@ try {
   // Chromium reports this whenever a page asks to share a tab
   const harmless = /^Permissions policy violation: camera is not allowed/;
   let id = 0;
+  let asked; // answers what the page asks other sites for
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) waiting.get(m.id)?.(m);
+    if (m.method === "Fetch.requestPaused") asked(m.params);
     if (m.method === "Runtime.exceptionThrown") problems.push(m.params.exceptionDetails.exception?.description);
     if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") problems.push(m.params.args.map((a) => a.value).join(" "));
     if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && !harmless.test(m.params.entry.text)) problems.push(m.params.entry.text);
@@ -59,7 +79,7 @@ try {
   });
   const run = async (expression) => (await send("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true, returnByValue: true })).result.value;
   await Promise.all([send("Runtime.enable"), send("Log.enable"), send("Page.enable")]);
-  await send("Page.navigate", { url: new URL("/?seed=1&every=1", address ?? `http://127.0.0.1:${server.address().port}`).href });
+  const url = new URL("/?seed=1&every=1&classic", address ?? `http://127.0.0.1:${server.address().port}`).href;
 
   const until = async (test, what, ms = 20_000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
@@ -70,14 +90,37 @@ try {
     }
     throw new Error(`timed out waiting for ${what}: ${await run("document.body.innerText")}`);
   };
-  await until(`document.readyState === "complete"`, "the page");
-  await run(`document.getElementById("auto").checked = false; document.getElementById("go").click()`);
 
   mkdirSync(outDir, { recursive: true });
+  // as in a browser without WebGPU, then on a computer without a usable GPU
+  for (const [name, source, reason] of [
+    ["No WebGPU", `Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined })`, "turned off in this browser"],
+    ["No GPU", `GPU.prototype.requestAdapter = async () => null`, "no graphics hardware"],
+  ]) {
+    const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source });
+    await send("Page.navigate", { url });
+    await until(`document.getElementById("unsupported")?.checkVisibility() && document.getElementById("start").hidden
+      && document.getElementById("reason").textContent.includes("${reason}")`, `the error page for ${name}`);
+    const { data } = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    console.log(`${name}: explained`);
+  }
+
+  await send("Page.navigate", { url });
+  await until(`document.readyState === "complete"`, "the page");
+  await run(`document.getElementById("auto").click(); document.getElementById("go").click()`);
+  const shoot = async (name) => {
+    const { data } = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
+  };
+  const click = (id) => run(`document.getElementById("${id}").click()`);
+  const press = (key) => run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", bubbles: true, cancelable: true }))`);
+
   for (const name of JSON.parse(readFileSync(new URL("../web/presets/index.json", import.meta.url)))) {
     await until(`document.body.dataset.frames > 0`, "the first frame");
-    await run(`{ const s = document.getElementById("presets"); s.value = ${JSON.stringify(name)};
-      s.dispatchEvent(new Event("change")); document.body.dataset.goal = +document.body.dataset.frames + 15; }`);
+    await run(`document.querySelector(${JSON.stringify(`[data-preset="${name}"]`)}).click();
+      document.body.dataset.goal = +document.body.dataset.frames + 15;`);
     await until(`document.body.dataset.playing === ${JSON.stringify(name)} && +document.body.dataset.frames > +document.body.dataset.goal`, `${name} to play`, 60_000);
     const { data } = await send("Page.captureScreenshot", { format: "png" });
     writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
@@ -92,14 +135,17 @@ try {
       return n / (data.length / 4);
     })()`);
     console.log(`${name}: ${(lit * 100).toFixed(1)}% of pixels lit`);
-    const warnings = await run(`document.getElementById("status").textContent`);
+    const warnings = await run(`document.body.dataset.warnings`);
     if (warnings) throw new Error(`${name}: ${warnings}`);
     if (!(lit > 0.01)) throw new Error(`${name} is blank`);
   }
 
+  if (await run(`document.getElementById("enhanced").checked`)) throw new Error("the address did not choose Classic");
   await run(`document.getElementById("enhanced").click(); document.body.dataset.goal = +document.body.dataset.frames + 10`);
   await until(`+document.body.dataset.frames > +document.body.dataset.goal`, "Enhanced mode to draw");
   console.log("Enhanced mode: draws");
+  // it is slow without a graphics card
+  await click("enhanced");
   // on an ordinary screen, then as if on an HDR one
   for (const [name, set] of [["Glow", ""], ["HDR glow", `Object.defineProperty(MediaQueryList.prototype, "matches", { get: () => true });`]]) {
     await run(`${set} { const g = document.getElementById("glow"); g.checked = true; g.dispatchEvent(new Event("change")); }
@@ -109,6 +155,145 @@ try {
     writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
     console.log(`${name}: draws`);
   }
+
+  // the list of presets: pictures, search, favourites, and going back and forward
+  await press("l");
+  await until(`document.getElementById("presets-panel").checkVisibility() && document.querySelector(".card[aria-current] img")?.naturalWidth`, "the list of presets");
+  const missing = await run(`(async () => {
+    const pictures = [...document.querySelectorAll(".card")].map(async (card) => {
+      const answer = await fetch(\`thumbnails/\${encodeURIComponent(card.dataset.preset)}.webp\`);
+      return answer.ok ? "" : card.dataset.preset;
+    });
+    return (await Promise.all(pictures)).filter(Boolean).join(", ");
+  })()`);
+  if (missing) throw new Error(`run scripts/make-thumbnails.sh: no picture of ${missing}`);
+  const listed = `[...document.querySelectorAll("#presets li")].filter((row) => row.checkVisibility()).length`;
+  const search = (text) => run(`{ const s = document.getElementById("search"); s.value = "${text}"; s.dispatchEvent(new Event("input")); }`);
+  await search("rainy WIN");
+  await until(`${listed} === 1`, "the search to find one preset");
+  await run(`document.querySelector("#presets li:not([hidden]) .star").click()`);
+  await search("");
+  await click("only-favourites");
+  await until(`${listed} === 1`, "the list to show only the favourite");
+  await click("only-favourites");
+  const before = await run(`document.body.dataset.playing`);
+  await click("next-preset");
+  await until(`document.body.dataset.playing !== ${JSON.stringify(before)}`, "the next preset");
+  await click("previous-preset");
+  await until(`document.body.dataset.playing === ${JSON.stringify(before)}`, "the previous preset");
+  await press("Escape");
+  await until(`!document.getElementById("presets-panel").checkVisibility()`, "the list to close");
+  console.log("list of presets: works");
+
+  // a frame rate limit
+  const setLimit = (fps) => run(`{ const l = document.getElementById("limit"); l.value = "${fps}"; l.dispatchEvent(new Event("change")); }`);
+  if (await run(`document.body.dataset.limit`) !== "Infinity") throw new Error("a built-in preset has a frame rate limit");
+  await setLimit(30);
+  const drawn = await run(`(async () => {
+    const [frames, start] = [+document.body.dataset.frames, performance.now()];
+    await new Promise((done) => setTimeout(done, 2000));
+    return (document.body.dataset.frames - frames) / (performance.now() - start) * 1000;
+  })()`);
+  if (!(drawn > 0 && drawn < 32)) throw new Error(`drew ${drawn} frames per second with a limit of 30`);
+  await setLimit("");
+  console.log(`frame rate limit of 30: draws ${drawn.toFixed(1)}`);
+
+  // presets from GitHub, which these answers stand in for
+  const milk = ["MILKDROP_PRESET_VERSION=201", "comp_1=sampler sampler_bark;",
+    "comp_2=shader_body { ret = tex2D(sampler_bark, uv).xyz + 0.2; }"].join("\n");
+  const tree = (...paths) => JSON.stringify({ tree: paths.map((path) => ({ path, type: "blob" })) });
+  const answers = {
+    "api.github.com/repos/someone/some-pack/git/trees/HEAD": tree("README.md", "A/One.milk", "B/Two #2.milk"),
+    "api.github.com/repos/projectM-visualizer/presets-milkdrop-texture-pack/git/trees/HEAD": tree("textures/Bark.png"),
+    "raw.githubusercontent.com/someone/some-pack/HEAD/A/One.milk": milk,
+    "raw.githubusercontent.com/someone/some-pack/HEAD/B/Two%20%232.milk": milk,
+    "raw.githubusercontent.com/someone/other/main/Three.milk": milk,
+    "raw.githubusercontent.com/projectM-visualizer/presets-milkdrop-texture-pack/HEAD/textures/Bark.png":
+      Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"),
+  };
+  asked = ({ requestId, request }) => {
+    const { host, pathname } = new URL(request.url);
+    const answer = answers[host + pathname];
+    if (answer === undefined) problems.push(`the page asked for ${request.url}`);
+    send("Fetch.fulfillRequest", {
+      requestId, responseCode: answer === undefined ? 404 : 200, body: Buffer.from(answer ?? "").toString("base64"),
+      responseHeaders: [{ name: "Access-Control-Allow-Origin", value: "*" }],
+    });
+  };
+  await send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
+  const dropLink = (link) => run(`{
+    const data = new DataTransfer();
+    data.setData("text/uri-list", "${link}");
+    dispatchEvent(new DragEvent("drop", { dataTransfer: data, cancelable: true }));
+  }`);
+  await dropLink("https://github.com/someone/some-pack");
+  const inPack = `document.body.dataset.playing.startsWith("https://raw.githubusercontent.com/someone/some-pack/")`;
+  await until(inPack, "a preset from the pack");
+  if (await run(`document.body.dataset.limit`) !== "60") throw new Error("the added preset has no frame rate limit");
+  await until(`document.body.dataset.warnings === ""`, "its image to be found");
+  await press("l");
+  await until(`${listed} === 2`, "the list to show only the pack");
+  // names in full, one to a row
+  if (await run(`document.querySelector("#presets li").offsetWidth < 200`)) throw new Error("the pack's names are squeezed");
+  const first = await run(`document.body.dataset.playing`);
+  await click("next-preset");
+  await until(`document.body.dataset.playing !== "${first}" && ${inPack}`, "the other preset in the pack");
+  await click("get-presets");
+  await shoot("Add presets");
+  await run(`document.querySelector('[data-pack="https://github.com/someone/some-pack"]').click()`);
+  await click("get-presets");
+  await until(`${listed} > 2 && document.getElementById("pack").hidden`, "the pack to go");
+  await press("Escape");
+  await dropLink("https://github.com/someone/other/blob/main/Three.milk");
+  await until(`document.body.dataset.playing.endsWith("/someone/other/main/Three.milk")`, "a single preset from GitHub");
+  await dropLink("https://example.com/pack");
+  await until(`document.getElementById("status").textContent.includes("only from addresses on github.com")`, "other addresses to be refused");
+  await send("Fetch.disable");
+  console.log("presets from GitHub: work");
+
+  // a list of two short tones, and a file that is not music
+  await run(`{
+    const tone = (hertz, seconds) => {
+      const n = 8000 * seconds;
+      const wave = new DataView(new ArrayBuffer(44 + n * 2));
+      [..."RIFF"].forEach((c, i) => wave.setUint8(i, c.charCodeAt(0)));
+      wave.setUint32(4, 36 + n * 2, true);
+      [..."WAVEfmt "].forEach((c, i) => wave.setUint8(8 + i, c.charCodeAt(0)));
+      wave.setUint32(16, 16, true); wave.setUint16(20, 1, true); wave.setUint16(22, 1, true);
+      wave.setUint32(24, 8000, true); wave.setUint32(28, 16000, true); wave.setUint16(32, 2, true); wave.setUint16(34, 16, true);
+      [..."data"].forEach((c, i) => wave.setUint8(36 + i, c.charCodeAt(0)));
+      wave.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) wave.setInt16(44 + i * 2, 9000 * Math.sin(i * hertz * 2 * Math.PI / 8000), true);
+      return wave;
+    };
+    const files = new DataTransfer();
+    files.items.add(new File([tone(220, 60)], "First.wav", { type: "audio/wav" }));
+    files.items.add(new File(["not music"], "Broken.mp3", { type: "audio/mpeg" }));
+    files.items.add(new File([tone(330, 2)], "Second.wav", { type: "audio/wav" }));
+    const input = document.getElementById("music-files");
+    input.files = files.files;
+    input.dispatchEvent(new Event("change"));
+  }`);
+  const playing = (name) => `document.getElementById("track-name").textContent === "${name}" && document.getElementById("play").getAttribute("aria-label") === "Pause"`;
+  await until(playing("First"), "the first track to play");
+  await until(`document.body.dataset.heard`, "the music to be heard");
+  await press(" ");
+  await until(`document.getElementById("play").getAttribute("aria-label") === "Play"`, "the music to pause");
+  await press(" ");
+  await until(playing("First"), "the music to play again");
+  await click("next-track");
+  await until(playing("Second"), "the page to skip the broken file");
+  if (await run(`document.querySelectorAll("#tracks .bad").length`) !== 1) throw new Error("the broken file is not marked");
+  await until(playing("First"), "the list to start again after its last track");
+  await press("m");
+  await until(`document.getElementById("music-panel").checkVisibility()`, "the music panel");
+  await shoot("Music panel");
+  await run(`document.querySelector("#tracks li .icon").click()`);
+  await until(playing("Second"), "the next track after removing one");
+  await click("clear");
+  await until(`document.getElementById("no-music").checkVisibility() && !document.querySelector("#tracks li")`, "the list to be empty");
+  await press("Escape");
+  console.log("music list: works");
 
   // drop a preset that needs an image, then the image, as a person would
   const drop = (make) => run(`(async () => {
@@ -126,30 +311,55 @@ try {
     return new File([await canvas.convertToBlob()], "Leaf.png", { type: "image/png" });
   }`);
   await until(`document.getElementById("status").textContent === ""`, "the image to be accepted");
+  // the browser loads pictures only when the list is open
+  await press("l");
+  await until(`document.querySelector("[data-preset=needs-leaf] img")?.naturalWidth`, "the dropped preset to get a picture");
+  await press("l");
   console.log("dropped preset and image: accepted");
 
-  // as on a phone, where the browser cannot share
-  await run(`navigator.mediaDevices.getDisplayMedia = undefined; document.getElementById("input").click()`);
-  await until(`!document.getElementById("stop").hidden`, "the input to connect");
-  await run(`document.getElementById("stop").click()`);
-  await until(`document.getElementById("share").hidden && !document.getElementById("input").hidden`, "sharing to be hidden");
-  await run(`delete navigator.mediaDevices.getDisplayMedia; document.getElementById("input").click()`);
-  await until(`!document.getElementById("stop").hidden`, "the input to connect again");
-  await run(`document.getElementById("stop").click()`);
-  console.log("without sharing: button hidden");
+  // drop a real folder with music in a folder of its own, and an album cover to leave out
+  const folder = join(profile, "dropped");
+  mkdirSync(join(folder, "Disc 1"), { recursive: true });
+  for (const name of ["10 Last.wav", "2 First.wav"]) writeFileSync(join(folder, "Disc 1", name), silence(30));
+  writeFileSync(join(folder, "cover.jpg"), "");
+  for (const type of ["dragEnter", "dragOver", "drop"]) {
+    await send("Input.dispatchDragEvent", { type, x: 200, y: 100, data: { items: [], files: [folder], dragOperationsMask: 1 } });
+  }
+  await until(`[...document.querySelectorAll("#tracks .name")].map((b) => b.textContent).join() === "2 First,10 Last"
+    && document.getElementById("track-name").textContent === "2 First"`, "the dropped folder to play in order");
+  await click("clear");
+  console.log("dropped folder: plays");
 
   for (const [button, name] of [["input", "input"], ["share", "shared sound"]]) {
     await run(`delete document.body.dataset.heard; document.getElementById("${button}").click()`);
-    await until(`!document.getElementById("stop").hidden`, `${name} to connect`);
+    await until(`!document.getElementById("live").hidden`, `${name} to connect`);
     await until(`document.body.dataset.heard`, `${name} to be heard`);
     await run(`document.getElementById("stop").click()`);
-    await until(`!document.getElementById("${button}").hidden`, `${name} to stop`);
+    await until(`document.getElementById("live").hidden`, `${name} to stop`);
     console.log(`${name}: heard`);
   }
 
-  await run(`document.getElementById("auto").checked = true`);
+  await click("auto");
   await until(`document.body.dataset.playing !== "needs-leaf"`, "the preset to change by itself");
   console.log("automatic change: works");
+
+  // the page remembers. This time, as on a phone, where the browser cannot share
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `delete MediaDevices.prototype.getDisplayMedia` });
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, deviceScaleFactor: 1, mobile: true });
+  await send("Page.navigate", { url });
+  await until(`document.readyState === "complete" && document.getElementById("start").checkVisibility()`, "the page again");
+  await shoot("Start on a phone");
+  if (await run(`document.getElementById("start-share").checkVisibility()`)) throw new Error("the page offers sharing where it cannot work");
+  await click("go");
+  await until(`document.body.dataset.frames > 0`, "the first frame on a phone");
+  if (!await run(`document.getElementById("glow").checked && document.querySelectorAll(".star[aria-pressed=true]").length === 1`)) {
+    throw new Error("the page forgot its settings");
+  }
+  await press("l");
+  await until(`document.querySelector(".card img")?.naturalWidth`, "the list on a phone");
+  await shoot("Presets on a phone");
+  if (await run(`document.documentElement.scrollWidth > innerWidth`)) throw new Error("the page is too wide for a phone");
+  console.log("phone: works");
   if (problems.length) throw new Error(problems.join("\n"));
 } catch (e) {
   console.error(`FAILED: ${e.message}`);

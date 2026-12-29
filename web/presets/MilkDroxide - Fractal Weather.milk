@@ -8,20 +8,32 @@ fWaveAlpha=0.000
 fDecay=0.980
 zoom=1.000
 warp=0.000
+wavecode_0_enabled=1
+wavecode_0_bSpectrum=1
+wavecode_0_samples=512
+wavecode_0_scaling=1.000
+wavecode_0_smoothing=0.000
+wave_0_per_point1=// this wave draws nothing. It stores the spectrum for the frame equations
+wave_0_per_point2=gmegabuf(int(sample*511 + 0.5)) = value1 + value2;
+wave_0_per_point3=x = 0.5; y = 0.5; a = 0;
 per_frame_init_1=walk = 0.6;
-per_frame_1=// a beat is bass well above its recent level
+per_frame_1=// a beat is a kick drum well above its recent level: the lowest three bands of the spectrum
 per_frame_2=dt = min(60/fps, 4);
-per_frame_3=level = level + (bass - level)*(1 - pow(0.96, dt));
-per_frame_4=beat = above(bass, level*1.25 + 0.1)*above(time, last + 0.25);
-per_frame_5=last = if(beat, time, last);
-per_frame_6=pulse = max(pulse*pow(0.9, dt), beat);
-per_frame_7=// sway to and fro just outside the heart of the Mandelbrot set, where Julia sets are richest
-per_frame_8=walk = walk + (0.04 + 0.08*mid_att)/fps;
-per_frame_9=at = 3.14159 + 1.5*sin(walk);
-per_frame_10=q1 = 1.02*(0.5*cos(at) - 0.25*cos(2*at)); q2 = 1.02*(0.5*sin(at) - 0.25*sin(2*at));
-per_frame_11=q3 = pulse;
-per_frame_12=q4 = 1.25 + 0.25*sin(time*0.17) - 0.08*pulse;
-per_frame_13=q5 = time*0.05;
+per_frame_3=kick = gmegabuf(1) + gmegabuf(2) + gmegabuf(3);
+per_frame_4=level = level + (kick - level)*(1 - pow(0.96, dt));
+per_frame_5=beat = above(kick, level*1.65 + 0.001)*above(time, last + 0.2);
+per_frame_6=last = if(beat, time, last);
+per_frame_7=pulse = max(pulse*pow(0.9, dt), beat);
+per_frame_8=// ease into each swell, so that a beat grows and does not flash
+per_frame_9=swell = swell + (pulse - swell)*(1 - pow(0.85, dt));
+per_frame_10=// sway to and fro just outside the heart of the Mandelbrot set, where Julia sets are richest
+per_frame_11=walk = walk + (0.04 + 0.08*min(mid_att, 2) + 0.25*swell)/fps;
+per_frame_12=at = 3.14159 + 1.5*sin(walk);
+per_frame_13=q1 = 1.02*(0.5*cos(at) - 0.25*cos(2*at)); q2 = 1.02*(0.5*sin(at) - 0.25*sin(2*at));
+per_frame_14=q3 = swell;
+per_frame_15=q4 = 1.25 + 0.25*sin(time*0.17) - 0.10*swell;
+per_frame_16=q5 = time*0.05;
+per_frame_17=q6 = dt;
 warp_1=`// each frame adds a new fractal over the smoke of the last ones
 warp_2=`shader_body
 warp_3=`{
@@ -44,10 +56,14 @@ warp_19=`    sky *= smoothstep(0.0, 0.12, t);
 warp_20=`    // points that never escape show rings that travel inwards, brighter on the beat
 warp_21=`    float3 core = float3(1.0, 0.70, 0.38)*(0.10 + (0.6 + 0.5*q3)*pow(0.5 + 0.5*cos(sqrt(trap)*24 - time), 4));
 warp_22=`    sky = lerp(sky, core, step(27.5, n));
-warp_23=`    float2 push = (GetBlur2(uv_orig).xy - GetBlur2(uv_orig).yz)*0.02;
-warp_24=`    float3 old = tex2D(sampler_main, (uv_orig - 0.5)*(0.985 - 0.02*q3) + 0.5 + push).xyz;
-warp_25=`    ret = lerp(old*0.975, sky, 0.13 + 0.15*q3);
-warp_26=`}
+warp_23=`    float2 push = (GetBlur2(uv_orig).xy - GetBlur2(uv_orig).yz)*0.02*q6;
+warp_24=`    float3 old = tex2D(sampler_main, (uv_orig - 0.5)*(1 - (0.015 + 0.025*q3)*q6) + 0.5 + push).xyz;
+warp_25=`    // the smoke lasts as long at any frame rate
+warp_26=`    float fresh = 0.12 + 0.03*q3;
+warp_27=`    float once = 0.975*(1 - fresh);
+warp_28=`    float keep = pow(once, q6);
+warp_29=`    ret = old*keep + sky*fresh*(1 - keep)/(1 - once);
+warp_30=`}
 comp_1=`shader_body
 comp_2=`{
 comp_3=`    ret = tex2D(sampler_main, uv).xyz;

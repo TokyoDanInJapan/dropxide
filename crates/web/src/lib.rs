@@ -39,6 +39,8 @@ pub struct Player {
     enhanced: bool,
     /// Seconds for which the preset has been too slow.
     slow: f64,
+    /// The page's limit in frames per second, or infinity.
+    limit: f64,
     analyser: Analyser,
     fps: f64,
     clock: f64,
@@ -94,6 +96,7 @@ impl Player {
             loads: Default::default(),
             enhanced: false,
             slow: 0.0,
+            limit: f64::INFINITY,
             analyser: Analyser::default(),
             fps: 60.0,
             clock: 0.0,
@@ -129,6 +132,11 @@ impl Player {
         });
     }
 
+    /// Say how many frames per second the page will draw at most.
+    pub fn set_limit(&mut self, fps: f64) {
+        self.limit = fps;
+    }
+
     /// Choose between Enhanced mode and Classic, which matches MilkDrop.
     pub fn set_enhanced(&mut self, on: bool) {
         self.enhanced = on;
@@ -161,6 +169,11 @@ impl Player {
     /// Supply an image that presets can read by name, as RGBA bytes.
     pub fn set_image(&mut self, name: &str, w: u32, h: u32, rgba: &[u8]) -> Result<(), JsError> {
         self.renderer.set_image(name, [w, h], rgba).map_err(js_err)
+    }
+
+    /// The names of images that the current preset needs and does not have.
+    pub fn missing_images(&self) -> Vec<String> {
+        self.renderer.missing_images()
     }
 
     /// Parts of the current preset that could not be used.
@@ -228,6 +241,8 @@ impl Player {
         self.fps = self.fps * 0.95 + 0.05 / dt;
         self.clock += dt;
         let (fps, seconds) = TOO_SLOW;
+        // a limit that the user chose does not mean that the computer is slow
+        let fps = fps.min(self.limit * 0.8);
         self.slow = if self.fps < fps { self.slow + dt } else { 0.0 };
         if self.slow > seconds {
             self.renderer.set_detail(1.0);

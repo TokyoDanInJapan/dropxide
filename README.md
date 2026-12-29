@@ -10,11 +10,11 @@ A MilkDrop 2 music visualiser for the browser, written in Rust and compiled to W
 
 MilkDroxide plays MilkDrop 1 and 2 presets, including those with their own warp and composite shaders. If a shader does not compile, the preset plays with the default look and the page says so.
 
-Presets blend into each other as in MilkDrop, in a random pattern across the screen. The page changes preset every 16 to 26 seconds. To stay on one preset, clear **Change automatically**. To set your own interval in seconds, add `?every=60` to the address.
+Presets blend into each other as in MilkDrop, in a random pattern across the screen. The page changes preset every 16 to 26 seconds. To stay on one preset, open **Presets** and clear **Change automatically**, or press <kbd>A</kbd>. You can also choose a longer time there. For any other interval, add the seconds to the address, for example `?every=45`.
 
 ### Enhanced mode
 
-Classic mode matches MilkDrop's drawing and is the default. Tick **Enhanced**, or add `?enhanced` to the address, to improve on it. So far it changes three things:
+Enhanced mode improves on MilkDrop's drawing and is the default. For Classic mode, which matches MilkDrop, clear **Enhanced** in **Settings** or add `?classic` to the address. So far Enhanced changes three things:
 
 - **Lines and dots** have soft edges. They stay in proportion on high-resolution screens instead of becoming hair-thin.
 - **The picture** is drawn at up to twice the resolution each way, to a limit of 3840 × 2160 pixels. Trails stay sharper and shapes have smoother edges.
@@ -28,28 +28,34 @@ The page comes with twenty presets made for MilkDroxide, and starts with one of 
 
 | Preset | Features |
 | --- | --- |
-| Borealis | 2D noise, `hue_shader` and a composite shader that adds a reflection |
+| Borealis | A composite shader that draws mountains from a recording of the track in `gmegabuf`, above a lake with waves |
 | Cloud Tunnel | 3D noise and a loop in the warp shader |
-| Echo Crater | Rings of 64 points that carry the spectrum outwards, kept in `gmegabuf` |
-| Firefly Physics | 512 dots that keep their position and speed in `megabuf`, with motion vectors |
+| Echo Crater | A composite shader that traces a crater in 3D, while the warp shader rolls each sound outwards as a wall |
+| Ferrofluid | A composite shader that traces a changing blob of magnetic liquid in 3D, with 150 points drawn out by 12 bands of the spectrum |
+| Firefly Physics | 512 dots that keep their position and speed in `megabuf`, some of which burst into sparks, with motion vectors |
 | Folded Glass | A kaleidoscope whose mirrors change with the mid notes |
 | Fractal Weather | A Julia set with feedback |
-| Hall of Lanterns | Repeated shapes that contain the whole picture |
+| Hall of Lanterns | Six lanterns that contain the whole picture, and flip, turn and grow separately with their own notes |
 | Ink Garden | Ink that soaks up light on white paper, carried by 2D noise |
-| Iron Garden | Repeated shapes, lit as liquid metal |
+| Iron Garden | Repeated shapes, lit as liquid metal, on twelve stems that grow with their own notes |
 | Knot Theory | Custom waves drawn as knots in 3D, which change shape every eight beats |
-| Midnight Drive | A composite shader that draws the picture as a road, with tiles lit by the spectrum |
-| Millennium | MilkDrop 1 features only: waves, video echo, borders and per-pixel equations |
+| Midnight Drive | A composite shader that traces a road of tiles in 3D. The spectrum lights them, raises them and lowers them |
+| Millennium | Fireworks over a river city that bounces and sways: custom waves carry 768 sparks, and each kick sets off a rocket |
 | Negative Space | Cut paper made only from shapes, with no shaders or feedback |
-| Orrery | Planets driven by a spring that moves on one notch at each beat |
-| Rainy Window | Drops that bend the light of blurred street lamps |
-| Rose Window | Stained glass whose rings follow different notes, with shafts of light |
-| Silk Attractor | 2,048 dots that follow an equation, lit as cloth |
-| Slow Star | 3D noise wrapped round a star, with a corona made by feedback |
-| Spectrum Reef | Custom waves that follow the sound's spectrum |
-| Tide Pool | Patterns that grow from blurred copies of the picture |
+| Orrery | Planets on rings that spin on every axis like a gyroscope, each with its own notes, seen by a camera that circles them. A spring moves the planets on at each beat |
+| Rainy Window | Drops that change shape, pulse with the sound and bend the light of a city passing by, drawn with 97 custom shapes |
+| Rose Window | A flight along a tunnel of stained glass, whose rings turn and open with different notes |
+| Silk Attractor | 2,048 dots that follow an equation, lit as cloth that tumbles in 3D while the music wrings and ripples it |
+| Slow Star | 3D noise wrapped round a star that changes shape, with flares made from the live sound wave and a corona made by feedback |
+| Tide Pool | A reef that grows from blurred copies of the picture, under a tide with rings and foam |
 
 To make more, use the `make-presets` skill in `.claude/skills` with Claude Code. Its instructions and tools also work by hand.
+
+### Frame rate
+
+The page draws as fast as the screen by default. To save power, choose a limit in **Settings**.
+
+Many older presets move by a fixed amount in each frame, so they run too fast on screens faster than 60 Hz. For that reason, the page limits presets that you add to 60 frames per second. To turn this off, clear **Limit presets that you add to 60** in **Settings**. The built-in presets run at the same speed on every screen.
 
 ### Equations
 
@@ -57,7 +63,7 @@ Presets control their motion with small programs. The page compiles these to Web
 
 ### Glow
 
-Tick **Glow**, or add `?glow` to the address, to make bright parts of the picture spread soft light. It works with Classic and Enhanced. It is added after the preset has drawn its picture, so it does not change how the preset develops.
+Tick **Glow** in **Settings**, or add `?glow` to the address, to make bright parts of the picture spread soft light. It works with Classic and Enhanced. It is added after the preset has drawn its picture, so it does not change how the preset develops.
 
 On an HDR screen, Glow also shows highlights brighter than white, where MilkDrop cuts them off.
 
@@ -70,11 +76,36 @@ scripts/build-web.sh     # the first run also builds wasm-bindgen
 node scripts/serve.mjs   # then open http://localhost:8080
 ```
 
-Drop `.milk`, image or audio files on the page. Some presets need particular images. The page names any that are missing, and matches them by file name. A built-in test signal plays, silently, until you add audio.
+### Play music
+
+Choose music on the start screen, or drop files or a whole folder on the page. **Music** shows the list of tracks, where you can add, remove and shuffle them. The bar at the bottom has the usual controls, and hides when you stop moving the pointer. Until you add music, a silent test signal moves the picture.
+
+### Choose presets
+
+**Presets** shows a picture of each preset. You can search the list, mark favourites with the star, and tick **Favourites only** to see and play only those.
+
+To add your own, press **Add presets** or drop `.milk` files on the page. Some presets need particular images. The page names any that are missing. Add them in the same way, and the page matches them by file name.
+
+**Add presets** can also load presets from GitHub. Choose one of the packs that [Milkslop](https://github.com/TokyoDanInJapan/milkslop) recommends, or give the address of any public repository, folder or `.milk` file. You can also drag a link onto the page. The browser fetches the list of files, then each preset as it plays. If a preset needs an image, the page looks for it in the pack, then in projectM's [texture pack](https://github.com/projectM-visualizer/presets-milkdrop-texture-pack). It asks GitHub for nothing until you load a pack or a link.
+
+> ⚠️ Nobody has checked how much the presets in these packs flash. Some may flash far more than the built-in ones.
+
+The browser remembers your settings, your favourites and the packs that you load from GitHub. It does not keep files that you add from your device.
+
+### Keyboard
+
+| Key | Action |
+| --- | --- |
+| <kbd>Space</kbd> | Play or pause the music |
+| <kbd>N</kbd>, <kbd>P</kbd> | Next or previous preset |
+| <kbd>A</kbd> | Change presets automatically, or stay on this one |
+| <kbd>M</kbd>, <kbd>L</kbd>, <kbd>S</kbd> | Open or close Music, Presets or Settings |
+| <kbd>F</kbd> | Full screen |
+| <kbd>Esc</kbd> | Close a panel |
 
 ### Listen to other sound
 
-The page can also follow sound that is already playing. It analyses the sound as it arrives, and does not record it or send it anywhere.
+The page can also follow sound that is already playing. Both buttons are on the start screen and under **Music**. It analyses the sound as it arrives, and does not record it or send it anywhere.
 
 - **Listen to a tab or computer** opens the browser's sharing window. Choose a tab and turn on its sound. Chrome on Windows, and recent versions on macOS, can also share the sound of the whole computer when you choose a screen. Chrome on Linux can only share a tab. Browsers on phones cannot share sound at all, so the page hides this button there.
 - **Listen to a microphone or input** uses a microphone, a line-in socket or a virtual input.
@@ -90,7 +121,7 @@ Then press **Listen to a microphone or input** and choose **MilkDroxide**. The i
 
 ### WebGPU on Linux
 
-Chromium enables WebGPU by default only on some Linux GPUs. If the page says it cannot start, look at `chrome://gpu`.
+Chromium enables WebGPU by default only on some Linux GPUs. If the page says that it cannot run, look at `chrome://gpu`.
 
 ## Publish it
 
@@ -125,6 +156,8 @@ GitHub runs these checks on every push and pull request, except `shaders`, `snap
 `review` draws each preset at several moments, with sound and in silence. It also measures how much the picture flashes and moves.
 
 `snapshot` writes one PNG per preset. Put `--enhanced` first to use Enhanced mode, or `--enhanced=1` for its lines and motion without the extra resolution. Put `--glow` before that to add glow. Sound, time and random numbers are the same on every run, so you can compare pictures between versions.
+
+`scripts/make-thumbnails.sh` draws the pictures in the list of presets. Run it after you add or change a built-in preset. It needs a GPU and ImageMagick.
 
 ## Layout
 
