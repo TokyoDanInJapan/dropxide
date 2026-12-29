@@ -91,7 +91,13 @@ To add your own, press **Add presets** or drop `.milk` files on the page. Some p
 
 > ⚠️ Nobody has checked how much the presets in these packs flash. Some may flash far more than the built-in ones.
 
-The browser remembers your settings, your favourites and the packs that you load from GitHub. It does not keep files that you add from your device.
+The browser remembers your settings, your language, your favourites and the packs that you load from GitHub. It does not keep files that you add from your device.
+
+### Language
+
+The page is in English and Japanese. It starts in the language that your browser prefers. To change it, use the button at the top of the start screen, or **Language** in **Settings**. You can also add `?lang=ja` or `?lang=en` to the address. The names of presets and the details of technical errors stay in English.
+
+The Japanese text is in `web/ja.js`, listed by the English text that it replaces. If you add or change text on the page, change it there too. `check-web.mjs` fails if a translation is missing or no longer used.
 
 ### Keyboard
 

@@ -104,6 +104,11 @@
       </label>
       <p class="hint">A lower limit saves power and keeps the computer cooler.</p>
       <label class="setting"><input class="limit-added" type="checkbox"> <span><strong>Limit presets that you add to 60</strong> Many older presets run too fast without this on screens faster than 60 Hz.</span></label>
+      <h3>Language</h3>
+      <select id="language" aria-label="Language">
+        <option value="en" lang="en">English</option>
+        <option value="ja" lang="ja">日本語</option>
+      </select>
       <h3>Keyboard</h3>
       <dl>
         <dt><kbd>Space</kbd></dt><dd>Play or pause the music</dd>
@@ -149,6 +154,7 @@
 </div>
 
 <div id="start">
+  <button class="language quiet"></button>
   <h1>MilkDroxide</h1>
   <p>Moving pictures that follow your music.</p>
   <p class="warning"><strong>Photosensitivity warning.</strong> The visuals flash and change contrast rapidly.
@@ -162,6 +168,7 @@
   <p class="hint"><span class="drop-hint">You can also drop music here.</span> Your files stay on this device.</p>
 </div>
 <div id="unsupported" role="alert" hidden>
+  <button class="language quiet"></button>
   <h1>MilkDroxide cannot run here</h1>
   <p id="reason"></p>
 </div>
@@ -170,6 +177,8 @@
 <input id="music-files" type="file" multiple accept="audio/*,video/*,.flac,.opus,.m4a" hidden>
 <input id="music-folder" type="file" webkitdirectory hidden>
 <input id="preset-files" type="file" multiple accept=".milk,image/*" hidden>
+<!-- on its own, so that the right language does not wait for the rest -->
+<script type="module" src="language.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>

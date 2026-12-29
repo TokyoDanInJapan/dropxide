@@ -1,4 +1,5 @@
 // The list of presets: pictures, search, favourites, and which one comes next.
+import { onLanguage, t } from "./language.js";
 import { $, icon, save, settings, status } from "./page.js";
 
 const presets = new Map(); // name to { source: text or File, label, pack, words, image, row }
@@ -9,7 +10,7 @@ let failed = () => {};
 let asked = 0;
 
 const built = "MilkDroxide"; // the pack that comes with the page
-const own = "Your files";
+const own = "Your files"; // translated only where it is shown
 export const reserved = [built, own]; // names that no other pack can have
 export const current = () => trail[at];
 
@@ -45,11 +46,14 @@ function showMore(count = some) {
 }
 new IntersectionObserver(([seen]) => seen.isIntersecting && showMore(), { root: scroller, rootMargin: "600px" }).observe($("more"));
 
+// Japanese keyboards can type wide letters, which this makes ordinary.
+const plain = (text) => text.normalize("NFKC").toLowerCase();
+
 // `keep` leaves the reader where they were in the list.
 function filter(keep = false) {
   const made = keep ? $("presets").children.length : 0;
   const top = keep ? scroller.scrollTop : 0;
-  const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = plain($("search").value).split(/\s+/).filter(Boolean);
   matches = [...presets].filter(([name, preset]) => isInPack(preset)
     && (!settings.onlyFavourites || favourites.has(name))
     && words.every((word) => preset.words.includes(word))).map(([name]) => name);
@@ -60,8 +64,8 @@ function filter(keep = false) {
   scroller.scrollTop = top;
   $("no-presets").hidden = matches.length > 0;
   $("no-presets").textContent = settings.onlyFavourites && !favourites.size
-    ? "You have no favourites yet. Press the star on a preset to add it."
-    : "No presets match.";
+    ? t("You have no favourites yet. Press the star on a preset to add it.")
+    : t("No presets match.");
 }
 
 function addPicture(preset) {
@@ -94,8 +98,8 @@ function row(name) {
   choose.addEventListener("click", () => show(name));
   const star = document.createElement("button");
   star.className = "icon star";
-  star.title = "Favourite";
-  star.setAttribute("aria-label", `Favourite ${label}`);
+  star.title = t("Favourite");
+  star.setAttribute("aria-label", t("Favourite {0}", label));
   star.setAttribute("aria-pressed", favourites.has(name));
   star.append(icon("star"));
   star.addEventListener("click", () => {
@@ -120,7 +124,7 @@ function row(name) {
 export function addPreset(name, source, { image, pack = own, label = name, words = label } = {}) {
   const old = presets.get(name);
   if (old) old.source = source;
-  else presets.set(name, { source, label, pack, words: words.toLowerCase(), image });
+  else presets.set(name, { source, label, pack, words: plain(words), image });
 }
 
 // Brings the preset that is playing into view.
@@ -135,7 +139,7 @@ export function scrollToCurrent() {
 // Lists the packs there are to choose from, and shows the presets of the chosen one.
 export function updateList() {
   const names = [...new Set([...presets.values()].map((preset) => preset.pack))];
-  $("pack").replaceChildren(new Option("All presets", ""), ...names.map((name) => new Option(name, name)));
+  $("pack").replaceChildren(new Option(t("All presets"), ""), ...names.map((name) => new Option(name === own ? t("Your files") : name, name)));
   const before = chosen;
   chosen = $("pack").value = names.includes(settings.pack) ? settings.pack : "";
   $("pack").hidden = names.length < 2;
@@ -190,7 +194,7 @@ export async function show(name, seconds = blend.user, back = false) {
     if (mine === asked) load(name, text, seconds);
   } catch (e) {
     if (mine !== asked) return;
-    status(`Cannot open ${preset.label}: ${e.message}.`);
+    status(t("Cannot open {0}: {1}.", preset.label, e.message));
     failed();
   }
 }
@@ -232,3 +236,7 @@ $("only-favourites").addEventListener("change", (e) => {
 });
 $("previous-preset").addEventListener("click", showPrevious);
 $("next-preset").addEventListener("click", () => showNext());
+onLanguage(() => {
+  for (const preset of presets.values()) preset.row = undefined; // the list makes them again
+  updateList();
+});

@@ -5,10 +5,32 @@
 // Give an address to test the published page instead of the local one.
 // Set CHROME to a Chromium that has SwiftShader's WebGPU, such as Playwright's.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import ja from "../web/ja.js";
 import { serve } from "./serve.mjs";
+
+// Every text in the scripts needs a Japanese one, and every Japanese one needs a use.
+{
+  const root = join(import.meta.dirname, "..");
+  const files = [...readdirSync(join(root, "web")).filter((name) => /\.(js|html)$/.test(name) && name !== "ja.js").map((name) => `web/${name}`), "crates/web/src/lib.rs"];
+  const source = files.map((name) => readFileSync(join(root, name), "utf8")).join("\n").replace(/\s+/g, " ");
+  const untranslated = [...source.matchAll(/\bt\(("(?:[^"\\]|\\.)*")/g)].map(([, text]) => JSON.parse(text)).filter((text) => !Object.hasOwn(ja, text));
+  const unused = Object.keys(ja).filter((text) => {
+    // as a whole string or a whole piece of the page, and with the value left open for Rust
+    const exact = text.replace(/\{0\}$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return !new RegExp(`[>"] ?${exact} ?[<"{]`).test(source);
+  });
+  // a translation must use the same values
+  const values = (text) => [...text.matchAll(/\{\d\}/g)].map(([value]) => value).sort().join();
+  const uneven = Object.keys(ja).filter((text) => values(text) !== values(ja[text]));
+  for (const [what, texts] of Object.entries({ "no Japanese for": untranslated, "Japanese that nothing uses": unused, "different values in": uneven })) {
+    if (!texts.length) continue;
+    console.error(`FAILED: web/ja.js: ${what}:\n${texts.join("\n")}`);
+    process.exit(1);
+  }
+}
 
 const outDir = process.argv[2] ?? "out/web";
 const address = process.argv[3];
@@ -90,7 +112,7 @@ try {
     return result.value;
   };
   await Promise.all([send("Runtime.enable"), send("Log.enable"), send("Page.enable")]);
-  const url = new URL("/?seed=1&every=1&classic", address ?? `http://127.0.0.1:${server.address().port}`).href;
+  const url = new URL("/?seed=1&every=1&classic&lang=en", address ?? `http://127.0.0.1:${server.address().port}`).href;
 
   const until = async (test, what, ms = 20_000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
@@ -416,6 +438,66 @@ try {
   await until(`${inPack} && ${listed} === 2`, "the pack to load after all");
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
   console.log("pack that was out of reach: loads later");
+
+  // a browser set to Japanese
+  const { userAgent } = await send("Browser.getVersion");
+  await send("Emulation.setUserAgentOverride", { userAgent, acceptLanguage: "ja,en" });
+  await send("Page.navigate", { url: url.replace("&lang=en", "") });
+  await until(`document.readyState === "complete" && document.documentElement.lang === "ja" && document.getElementById("go").textContent === "音楽なしで始める"`, "the page in Japanese");
+  await shoot("Japanese start");
+  await run(`[...document.querySelectorAll("#start .language")][0].click()`);
+  await until(`document.documentElement.lang === "en-GB" && document.getElementById("go").textContent === "Start without music"`, "the page to change to English");
+  await run(`document.querySelector("#start .language").click()`);
+  await click("go");
+  await until(`document.body.dataset.playing`, "a preset in Japanese", 60_000);
+  await run(`{
+    const files = new DataTransfer();
+    files.items.add(new File([Uint8Array.from(atob("${silence(30).toString("base64")}"), (c) => c.charCodeAt(0))], "曲.wav", { type: "audio/wav" }));
+    const input = document.getElementById("music-files");
+    input.files = files.files;
+    input.dispatchEvent(new Event("change"));
+  }`);
+  const playsIn = (label) => `document.getElementById("track-name").textContent === "曲" && document.getElementById("play").getAttribute("aria-label") === "${label}"`;
+  await until(playsIn("一時停止"), "music in Japanese");
+  // what is still in English, apart from names and keys
+  const english = await run(`(() => {
+    const found = [];
+    const look = (text) => { if (/[a-z]{2}/i.test(text) && !/[\\u3040-\\u30ff\\u4e00-\\u9fff]/.test(text)) found.push(text.trim()); };
+    const skip = "kbd, code, #presets, #preset-name, #packs strong, #status, [lang=en], #inputs, #reason";
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement.closest(skip + ", script, h1")) look(walker.currentNode.data);
+    }
+    for (const name of ["title", "aria-label", "placeholder"]) {
+      for (const element of document.querySelectorAll("[" + name + "]")) if (!element.closest("#preset-name, .card")) look(element.getAttribute(name));
+    }
+    return found.filter((text) => !["MilkDroxide", "some-pack"].includes(text) && !text.startsWith("https://")).join("\\n");
+  })()`);
+  if (english) throw new Error(`still in English on the Japanese page:\n${english}`);
+  for (const [key, name] of [["m", "music"], ["l", "presets"], ["s", "settings"]]) {
+    await press(key);
+    await until(`document.getElementById("${name}-panel").checkVisibility()`, `the ${name} panel in Japanese`);
+    await shoot(`Japanese ${name}`);
+    if (await run(`document.documentElement.scrollWidth > innerWidth || document.querySelector("#${name}-panel .body:not([hidden])").scrollWidth > innerWidth`)) throw new Error(`the Japanese ${name} panel is too wide`);
+  }
+  await press("l");
+  await click("get-presets");
+  await shoot("Japanese add presets");
+  await click("get-presets");
+  await search("ｒａｉｎｙ　ｗｉｎ");
+  await run(`{ const pack = document.getElementById("pack"); pack.value = ""; pack.dispatchEvent(new Event("change")); }`);
+  await until(`${listed} === 1`, "a search in wide letters");
+  await search("");
+  await drop(`() => new File([[
+    "MILKDROP_PRESET_VERSION=201", "comp_1=sampler sampler_twig;",
+    "comp_2=shader_body { ret = tex2D(sampler_twig, uv).xyz; }"].join("\\n")], "needs-twig.milk")`);
+  await until(`document.getElementById("status").textContent === "このプリセットには画像が必要です。次の画像をページにドロップしてください：twig"`, "a warning in Japanese");
+  // the music plays on through a change of language, which the browser remembers
+  await run(`{ const l = document.getElementById("language"); l.value = "en"; l.dispatchEvent(new Event("change")); }`);
+  await until(`${playsIn("Pause")} && document.getElementById("count").textContent === "1 track" && document.querySelector("#presets .star").title === "Favourite"`, "everything to change to English");
+  await send("Page.navigate", { url: url.replace("&lang=en", "") });
+  await until(`document.readyState === "complete" && document.documentElement.lang === "en-GB" && document.getElementById("go").textContent === "Start without music"`, "the page to remember English");
+  console.log("Japanese: works");
   if (problems.length) throw new Error(problems.join("\n"));
 } catch (e) {
   console.error(`FAILED: ${e.message}`);

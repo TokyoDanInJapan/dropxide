@@ -1,4 +1,5 @@
 import init, { Player } from "./pkg/milkdroxide_web.js";
+import { onLanguage, t } from "./language.js";
 import { $, save, settings, status, withoutExtension } from "./page.js";
 import { addMusic, samples, share, toggle, useInput } from "./music.js";
 import * as github from "./github.js";
@@ -18,11 +19,17 @@ presets.onLoad((name, text, seconds) => {
   nextChange = photo = Infinity; // until it starts
 }, () => { nextChange = presets.changeAfter(); });
 
+// The player gives its warnings in English, with any details after a colon.
+function translate(warning) {
+  const at = warning.indexOf(": ") + 2;
+  return at < 2 ? t(warning) : t(`${warning.slice(0, at)}{0}`, warning.slice(at));
+}
+
 let warned = false;
 function showWarnings() {
   const warnings = player.warnings().join("\n");
   document.body.dataset.warnings = warnings; // for check-web.mjs
-  if (warnings || warned) status(warnings);
+  if (warnings || warned) status(player.warnings().map(translate).join("\n"));
   warned = Boolean(warnings);
 }
 
@@ -63,11 +70,11 @@ async function open(files, folder = false) {
   const milk = files.filter((file) => /\.milk$/i.test(file.name));
   const images = folder ? [] : files.filter((file) => file.type.startsWith("image/"));
   if (!music.length && !milk.length && !images.length) {
-    status(folder ? "That folder has no music or presets." : "MilkDroxide opens music, .milk presets and images.");
+    status(folder ? t("That folder has no music or presets.") : t("MilkDroxide opens music, .milk presets and images."));
   }
   if (!milk.length && !images.length || !await started) return;
   for (const file of images) {
-    await addImage(file).then(showWarnings).catch((e) => status(`Cannot use ${file.name}: ${e.message}`));
+    await addImage(file).then(showWarnings).catch((e) => status(t("Cannot use {0}: {1}", file.name, e.message)));
   }
   for (const file of milk) presets.addPreset(withoutExtension(file.name), file);
   presets.updateList();
@@ -83,10 +90,10 @@ function showPacks() {
     const has = settings.packs.some((p) => p.url === pack.url);
     const row = document.createElement("li");
     const words = document.createElement("span");
-    words.append(Object.assign(document.createElement("strong"), { textContent: pack.name }), pack.about ?? pack.url);
+    words.append(Object.assign(document.createElement("strong"), { textContent: pack.name }), pack.about ? t(pack.about) : pack.url);
     const button = document.createElement("button");
-    button.textContent = has ? "Remove" : "Load";
-    button.setAttribute("aria-label", `${button.textContent} ${pack.name}`);
+    button.textContent = has ? t("Remove") : t("Load");
+    button.setAttribute("aria-label", has ? t("Remove {0}", pack.name) : t("Load {0}", pack.name));
     button.dataset.pack = pack.url;
     button.addEventListener("click", async () => {
       if (has) {
@@ -112,12 +119,12 @@ function showPacks() {
 // Loads a pack, folder or preset from its address on GitHub.
 async function openAddress(address) {
   const url = address.trim();
-  if (!github.isGitHub(url)) return status("MilkDroxide can load presets only from addresses on github.com.");
+  if (!github.isGitHub(url)) return status(t("MilkDroxide can load presets only from addresses on github.com."));
   if (!await begin()) return;
-  status("Asking GitHub…", true);
+  status(t("Asking GitHub…"), true);
   try {
     const { name, files } = await github.open(url);
-    if (!files.length) throw new Error("there are no .milk presets there");
+    if (!files.length) throw new Error(t("there are no .milk presets there"));
     if (!name) {
       // one preset on its own
       const [file] = files;
@@ -138,13 +145,13 @@ async function openAddress(address) {
         presets.choosePack(own);
         presets.show(first);
       }
-      status((files.length === 1 ? `Loaded 1 preset from ${name}.` : `Loaded ${files.length.toLocaleString("en-GB")} presets from ${name}.`)
-        + (settings.limitAdded ? " They play at up to 60 frames per second." : ""));
+      status((files.length === 1 ? t("Loaded 1 preset from {0}.", name) : t("Loaded {0} presets from {1}.", files.length.toLocaleString("en-GB"), name))
+        + (settings.limitAdded ? t(" They play at up to 60 frames per second.") : ""));
       showPacks();
     }
     return true;
   } catch (e) {
-    status(`Cannot load presets: ${e.message}.`);
+    status(t("Cannot load presets: {0}.", e.message));
   }
 }
 
@@ -158,7 +165,7 @@ async function reloadPacks() {
       presets.updateList();
       sought.clear();
     } catch (e) {
-      status(`Cannot load ${name}: ${e.message}.`);
+      status(t("Cannot load {0}: {1}.", name, e.message));
     }
   }
 }
@@ -190,7 +197,7 @@ function drop(data) {
   // the browser forgets these after this event
   const entries = [...data.items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
   if (!entries.some((entry) => entry.isDirectory)) return open([...data.files]);
-  return filesIn(entries).then((files) => open(files, true)).catch((e) => status(`Cannot read the folder: ${e.message}`));
+  return filesIn(entries).then((files) => open(files, true)).catch((e) => status(t("Cannot read the folder: {0}", e.message)));
 }
 
 function resize() {
@@ -245,7 +252,7 @@ function tick(now) {
     }
   } catch (e) {
     document.body.dataset.error = e.message;
-    status(`Stopped: ${e.message}. Reload the page to restart.`, true);
+    status(t("Stopped: {0}. Reload the page to restart.", e.message), true);
     return;
   }
   previous = now;
@@ -259,13 +266,13 @@ const setGlow = () => player?.set_glow($("glow").checked, hdr.matches);
 // Why WebGPU cannot draw here, or undefined if it can.
 async function findProblem() {
   if (!isSecureContext) {
-    return "MilkDroxide draws with WebGPU, which browsers allow only on secure pages. Open this page with an address that starts with https://.";
+    return t("MilkDroxide draws with WebGPU, which browsers allow only on secure pages. Open this page with an address that starts with https://.");
   }
   if (!navigator.gpu) {
-    return "MilkDroxide draws with WebGPU, which is missing or turned off in this browser. Update the browser, or try the latest version of Chrome, Edge, Firefox or Safari.";
+    return t("MilkDroxide draws with WebGPU, which is missing or turned off in this browser. Update the browser, or try the latest version of Chrome, Edge, Firefox or Safari.");
   }
   if (!await navigator.gpu.requestAdapter().catch(() => null)) {
-    return "MilkDroxide draws with WebGPU, but this browser found no graphics hardware that it can use. Turn on graphics acceleration in the browser's settings, update your graphics driver, then restart the browser.";
+    return t("MilkDroxide draws with WebGPU, but this browser found no graphics hardware that it can use. Turn on graphics acceleration in the browser's settings, update your graphics driver, then restart the browser.");
   }
 }
 
@@ -284,7 +291,8 @@ async function start() {
   if (!await supported) return false;
   $("ui").hidden = false;
   wake();
-  status("Loading…", true);
+  const loadingText = t("Loading…");
+  status(loadingText, true);
   try {
     const [names] = await Promise.all([fetch("presets/index.json").then((r) => r.json()), init()]);
     const texts = await Promise.all(names.map((name) => fetch(`presets/${encodeURIComponent(name)}.milk`).then((r) => r.text())));
@@ -295,7 +303,7 @@ async function start() {
     player.set_enhanced($("enhanced").checked);
     if (query.has("transition")) player.set_transition(query.get("transition"));
     setGlow();
-    if ($("status").textContent === "Loading…") status("");
+    if ($("status").textContent === loadingText) status("");
     const asked = query.get("preset");
     presets.show(presets.has(asked) ? asked : names[Math.floor(Math.random() * names.length)]);
     previous = performance.now();
@@ -304,7 +312,7 @@ async function start() {
     return true;
   } catch (e) {
     document.body.dataset.error = e.message;
-    status(`Cannot start: ${e.message}`, true);
+    status(t("Cannot start: {0}", e.message), true);
     return false;
   }
 }
@@ -353,7 +361,8 @@ const keys = {
   f: toggleFullScreen,
 };
 addEventListener("keydown", (e) => {
-  if (!player || e.ctrlKey || e.altKey || e.metaKey) return;
+  // while someone types Japanese, keys such as Escape belong to the keyboard
+  if (!player || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.key === "Escape") return openPanel();
   if (e.target.matches("input:not([type=checkbox], [type=range]), select")) return;
   // the space bar presses the button that has the focus
@@ -398,7 +407,7 @@ function showGet(on) {
   $("get").hidden = !on;
   $("choose-preset").hidden = on;
   $("get-presets").setAttribute("aria-expanded", on);
-  $("get-presets").textContent = on ? "Back to the list" : "Add presets";
+  $("get-presets").textContent = on ? t("Back to the list") : t("Add presets");
 }
 $("get-presets").addEventListener("click", () => showGet($("get").hidden));
 $("address-form").addEventListener("submit", async (e) => {
@@ -422,7 +431,7 @@ $("auto").checked = settings.auto;
 $("auto").addEventListener("change", (e) => {
   save({ auto: e.target.checked });
   nextChange = presets.changeAfter();
-  status(e.target.checked ? "Presets change automatically." : "Staying on this preset.");
+  status(e.target.checked ? t("Presets change automatically.") : t("Staying on this preset."));
 });
 $("every").value = settings.every;
 $("every").addEventListener("change", (e) => {
@@ -455,3 +464,8 @@ for (const box of document.querySelectorAll(".limit-added")) {
   });
 }
 hdr.addEventListener("change", setGlow); // the window can move to another screen
+onLanguage(async () => {
+  showPacks();
+  showGet(!$("get").hidden);
+  if (!canRun) $("reason").textContent = await findProblem();
+});

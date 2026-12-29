@@ -10,7 +10,7 @@ export function status(text, keep = false) {
 }
 
 const key = "milkdroxide";
-export const settings = { auto: true, every: "", enhanced: true, glow: false, volume: 1, shuffle: false, favourites: [], onlyFavourites: false, packs: [], pack: "", limit: "", limitAdded: true };
+export const settings = { auto: true, every: "", enhanced: true, glow: false, volume: 1, shuffle: false, favourites: [], onlyFavourites: false, packs: [], pack: "", limit: "", limitAdded: true, language: "" };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(key)));
 } catch {

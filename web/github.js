@@ -1,4 +1,5 @@
 // Packs of presets on GitHub. The page asks GitHub for the list of files, and for each preset as it plays.
+import { t } from "./language.js";
 import { withoutExtension } from "./page.js";
 
 const visualizer = "https://github.com/projectM-visualizer/";
@@ -33,12 +34,12 @@ const rawAddress = (path) => `https://raw.githubusercontent.com/${encode(path)}`
 
 async function get(url) {
   const answer = await fetch(url).catch(() => {
-    throw new Error("GitHub cannot be reached");
+    throw new Error(t("GitHub cannot be reached"));
   });
   if (answer.ok) return answer;
-  if (answer.status === 403 || answer.status === 429) throw new Error("GitHub limits how often it can be asked. Try again in an hour");
-  if (answer.status === 404) throw new Error("GitHub has nothing public at that address");
-  throw new Error(`GitHub answered with error ${answer.status}`);
+  if (answer.status === 403 || answer.status === 429) throw new Error(t("GitHub limits how often it can be asked. Try again in an hour"));
+  if (answer.status === 404) throw new Error(t("GitHub has nothing public at that address"));
+  throw new Error(t("GitHub answered with error {0}", answer.status));
 }
 
 // A file that is fetched when it is needed. It has what the page uses of a File.
@@ -85,10 +86,10 @@ const images = new Map(); // lower-case name to file, from every pack so far
 export async function open(address) {
   if (address === "sampler") return { name: "Sampler", files: sampler.map(remote) };
   const place = parse(address);
-  if (!place) throw new Error("that is not the address of anything on GitHub");
+  if (!place) throw new Error(t("that is not the address of anything on GitHub"));
   const { owner, repo, ref = "HEAD", folder, file } = place;
   if (file !== undefined) {
-    if (!/\.milk$/i.test(file)) throw new Error("that file is not a .milk preset");
+    if (!/\.milk$/i.test(file)) throw new Error(t("that file is not a .milk preset"));
     return { files: [remote(`${owner}/${repo}/${file}`)] };
   }
   const answer = await get(`https://api.github.com/repos/${encode(`${owner}/${repo}`)}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
