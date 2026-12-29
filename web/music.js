@@ -1,4 +1,5 @@
 // Music: a list of files to play, or sound from outside the page.
+import { onLanguage, t } from "./language.js";
 import { $, icon, save, settings, status, withoutExtension } from "./page.js";
 
 const left = new Float32Array(1024);
@@ -58,7 +59,7 @@ function updateTime() {
   $("seek").max = known ? duration : 1;
   $("seek").value = known ? currentTime : 0;
   $("time").textContent = `${clock(currentTime)} / ${clock(duration)}`;
-  $("seek").setAttribute("aria-valuetext", `${clock(currentTime)} of ${clock(duration)}`);
+  $("seek").setAttribute("aria-valuetext", t("{0} of {1}", clock(currentTime), clock(duration)));
 }
 
 let marked; // the track that the list shows as current
@@ -66,7 +67,14 @@ let marked; // the track that the list shows as current
 function setBad(track, bad) {
   track.bad = bad;
   track.row.classList.toggle("bad", bad);
-  track.row.firstChild.title = bad ? "This browser cannot play this file" : track.name;
+  describe(track);
+}
+
+function describe({ row, bad, name }) {
+  const [choose, remove] = row.children;
+  choose.title = bad ? t("This browser cannot play this file") : name;
+  remove.title = t("Remove from the list");
+  remove.setAttribute("aria-label", t("Remove {0}", name));
 }
 
 // Makes the bar and the list agree with what is playing.
@@ -76,14 +84,14 @@ function update() {
   $("track").hidden = Boolean(live) || !current;
   $("live").hidden = !live;
   $("play").querySelector("use").setAttribute("href", playing ? "#i-pause" : "#i-play");
-  $("play").setAttribute("aria-label", playing ? "Pause" : "Play");
-  $("play").title = `${playing ? "Pause" : "Play"} (Space)`;
+  $("play").setAttribute("aria-label", playing ? t("Pause") : t("Play"));
+  $("play").title = playing ? t("Pause (Space)") : t("Play (Space)");
   $("previous-track").disabled = $("next-track").disabled = tracks.length < 2;
   $("track-name").textContent = $("track-name").title = current?.name ?? "";
-  $("live-name").textContent = live ? `Listening to ${live.name}` : "";
+  $("live-name").textContent = live ? t("Listening to {0}", live.shared ? t("shared sound") : live.name) : "";
   $("empty-list").hidden = tracks.length > 0;
   $("list-tools").hidden = !tracks.length;
-  $("count").textContent = `${tracks.length} ${tracks.length === 1 ? "track" : "tracks"}`;
+  $("count").textContent = tracks.length === 1 ? t("{0} track", 1) : t("{0} tracks", tracks.length);
   const now = live ? undefined : current;
   if (now !== marked) {
     marked?.row.firstChild.removeAttribute("aria-current");
@@ -100,18 +108,17 @@ function addRow(track) {
   const row = track.row = document.createElement("li");
   const choose = document.createElement("button");
   choose.className = "name";
-  choose.textContent = choose.title = track.name;
+  choose.textContent = track.name;
   choose.addEventListener("click", () => {
     setBad(track, false);
     play(track);
   });
   const remove = document.createElement("button");
   remove.className = "icon";
-  remove.title = "Remove from the list";
-  remove.setAttribute("aria-label", `Remove ${track.name}`);
   remove.append(icon("close"));
   remove.addEventListener("click", () => removeTrack(track));
   row.append(choose, remove);
+  describe(track);
   $("tracks").append(row);
 }
 
@@ -153,10 +160,10 @@ async function play(track) {
     // another track or a pause came first
     if (e.name === "AbortError" || track !== current) return;
     if (e.name === "NotAllowedError") {
-      status("Press play to start the music.");
+      status(t("Press play to start the music."));
     } else {
       setBad(track, true);
-      status(`This browser cannot play ${track.file.name}.`);
+      status(t("This browser cannot play {0}.", track.file.name));
       if (tracks.some((t) => !t.bad)) skip(1);
       else unload();
     }
@@ -187,7 +194,7 @@ export function addMusic(files) {
   const added = files.map((file) => ({ name: withoutExtension(file.name), file }));
   tracks.push(...added);
   added.forEach(addRow);
-  if (isPlaying()) status(added.length === 1 ? `Added ${added[0].name}` : `Added ${added.length} tracks`);
+  if (isPlaying()) status(added.length === 1 ? t("Added {0}", added[0].name) : t("Added {0} tracks", added.length));
   else play(added[0]);
   update();
 }
@@ -201,14 +208,14 @@ function stopListening() {
   update();
 }
 
-async function listen(ask, name) {
+async function listen(ask, shared = false) {
   try {
     const stream = await ask(navigator.mediaDevices);
     // sharing always includes a picture, which this page does not need
     for (const track of stream.getVideoTracks()) track.stop();
     const [track] = stream.getAudioTracks();
     if (!track) {
-      throw new Error("no sound was shared. Choose a tab, or a screen if your system allows it, and turn on its sound");
+      throw new Error(t("no sound was shared. Choose a tab, or a screen if your system allows it, and turn on its sound"));
     }
     openAudio();
     stopListening();
@@ -216,16 +223,16 @@ async function listen(ask, name) {
     // not connected to the speakers, where it is already playing
     const source = audio.context.createMediaStreamSource(new MediaStream([track]));
     source.connect(audio.stereo);
-    live = { stream, source, name: name ?? track.label };
+    live = { stream, source, shared, name: track.label };
     track.addEventListener("ended", () => {
       if (live?.stream !== stream) return;
       stopListening();
-      status("The sound has stopped being shared.");
+      status(t("The sound has stopped being shared."));
     });
     update();
     return track;
   } catch (e) {
-    status(e.name === "NotAllowedError" ? "Not listening: permission was not given." : `Cannot listen: ${e.message}`);
+    status(e.name === "NotAllowedError" ? t("Not listening: permission was not given.") : t("Cannot listen: {0}", e.message));
   }
 }
 
@@ -250,7 +257,7 @@ export function share() {
     windowAudio: "system",
     selfBrowserSurface: "exclude",
     ...(controller && { controller }),
-  }), "shared sound");
+  }), true);
 }
 
 export async function useInput(id) {
@@ -297,3 +304,8 @@ $("stop").addEventListener("click", stopListening);
 for (const [action, handler] of [["play", toggle], ["pause", toggle], ["previoustrack", () => skip(-1)], ["nexttrack", () => skip(1)]]) {
   navigator.mediaSession?.setActionHandler(action, handler);
 }
+onLanguage(() => {
+  tracks.forEach(describe);
+  update();
+  if (audio) updateTime();
+});

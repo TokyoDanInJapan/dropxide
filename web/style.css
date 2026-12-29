@@ -1,6 +1,8 @@
 :root { color-scheme: dark; --panel: #101014e6; --edge: #ffffff24; --soft: #ffffff14; --dim: #b4b4bf; --accent: #ffb454; accent-color: var(--accent); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #000; color: #eee; font: 15px/1.4 system-ui, sans-serif; overflow: hidden; }
+/* break lines between phrases, where the browser can find them */
+:lang(ja) { word-break: auto-phrase; }
 canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; }
 [hidden] { display: none !important; }
 h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
@@ -102,6 +104,7 @@ kbd { font: inherit; font-size: .9em; padding: 1px 7px; border: 1px solid var(--
   padding: 24px; overflow-y: auto; text-align: center; background: radial-gradient(circle at 50% 30%, #2a1d3d, #08080c 70%); }
 #start p, #unsupported p { max-width: 34em; }
 #start .column { width: min(320px, 100%); }
+.language { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); }
 .warning { padding: 10px 16px; border: 1px solid var(--accent); border-radius: 9px; }
 #drop { position: fixed; inset: 0; display: none; place-items: center; background: #000b; font-size: 1.4em; text-align: center; pointer-events: none; }
 #drop p { padding: 40px; border: 2px dashed var(--accent); border-radius: 18px; }
