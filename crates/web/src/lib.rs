@@ -117,6 +117,8 @@ impl Player {
         let mut engine = Engine::new(preset, w, h, DEFAULT_GRID, seed as u64);
         let compiling = self.renderer.prepare(&engine.shaders);
         let (next, loads) = (self.next.clone(), self.loads.clone());
+        // one that is ready but not yet shown gives way to this one
+        next.take();
         let this = loads.get().wrapping_add(1);
         loads.set(this);
         wasm_bindgen_futures::spawn_local(async move {
@@ -237,8 +239,7 @@ impl Player {
             engine.set_enhanced(self.enhanced);
             match self.engine.take() {
                 Some(old) if blend > 0.0 => {
-                    let classic = |k: &Kind| Kind::CLASSIC.contains(k);
-                    match self.transition.filter(|k| self.enhanced || classic(k)) {
+                    match self.transition {
                         Some(kind) => engine.blend_with(old, blend, kind),
                         None => engine.blend_from(old, blend),
                     }

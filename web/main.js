@@ -6,12 +6,15 @@ import * as presets from "./presets.js";
 
 const query = new URLSearchParams(location.search);
 let player;
+let loading; // the name of the preset that the player is preparing
+let playing; // the name of the one on the screen
 let nextChange = Infinity; // seconds of playing left before the next preset
 let photo = Infinity; // seconds of playing left before the preset's picture is taken
 
-presets.onLoad((text, seconds) => {
+presets.onLoad((name, text, seconds) => {
   const seed = query.has("seed") ? Number(query.get("seed")) : Math.random() * 2 ** 32;
   player.load(text, seed, seconds);
+  loading = name;
   nextChange = photo = Infinity; // until it starts
 }, () => { nextChange = presets.changeAfter(); });
 
@@ -26,7 +29,7 @@ function showWarnings() {
 // Fetches the images that a preset from a pack needs, then says what is still missing.
 const sought = new Set();
 async function findImages() {
-  const names = presets.isFromPack() ? player.missing_images().filter((name) => !sought.has(name)) : [];
+  const names = presets.isFromPack(playing) ? player.missing_images().filter((name) => !sought.has(name)) : [];
   for (const name of names) {
     sought.add(name);
     try {
@@ -46,6 +49,7 @@ async function addImage(file, name = withoutExtension(file.name)) {
   const [w, h] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * scale)));
   const context = new OffscreenCanvas(w, h).getContext("2d");
   context.drawImage(image, 0, 0, w, h);
+  image.close();
   player.set_image(name, w, h, context.getImageData(0, 0, w, h).data);
 }
 
@@ -95,6 +99,10 @@ function showPacks() {
         await openAddress(pack.url);
         button.disabled = false;
       }
+      // the button may have been replaced, or have lost the focus while it was off
+      if (document.activeElement !== document.body) return;
+      const same = [...$("packs").querySelectorAll("button")].find((b) => b.dataset.pack === pack.url);
+      (same ?? $("address")).focus();
     });
     row.append(words, button);
     return row;
@@ -118,12 +126,15 @@ async function openAddress(address) {
       status("");
       presets.show(file.url);
     } else {
-      if (!settings.packs.some((pack) => pack.url === url)) {
-        // packs are told apart by name
-        const taken = settings.packs.some((pack) => pack.name === name);
-        const own = taken ? url : name;
+      const saved = settings.packs.find((pack) => pack.url === url);
+      // packs are told apart by name
+      const taken = [...presets.reserved, ...settings.packs.map((pack) => pack.name)].includes(name);
+      const own = saved?.name ?? (taken ? url : name);
+      // a saved pack is not loaded if GitHub could not be reached
+      if (!presets.hasPack(own)) {
         const first = presets.addPack(own, files);
-        save({ packs: [...settings.packs, { name: own, url }] });
+        sought.clear(); // it can bring images that were missing
+        if (!saved) save({ packs: [...settings.packs, { name: own, url }] });
         presets.choosePack(own);
         presets.show(first);
       }
@@ -142,7 +153,10 @@ async function reloadPacks() {
   for (const { name, url } of settings.packs) {
     try {
       const { files } = await github.open(url);
-      if (files.length && settings.packs.some((pack) => pack.url === url)) presets.addPack(name, files);
+      if (!files.length || !settings.packs.some((pack) => pack.url === url)) continue;
+      presets.addPack(name, files);
+      presets.updateList();
+      sought.clear();
     } catch (e) {
       status(`Cannot load ${name}: ${e.message}.`);
     }
@@ -210,10 +224,11 @@ function tick(now) {
   if (left.some((v) => v)) document.body.dataset.heard = frames; // for check-web.mjs
   try {
     if (player.frame(left, right, (now - previous) / 1000)) {
-      if (presets.isFromPack() && player.missing_images().length) findImages();
+      playing = loading;
+      if (presets.isFromPack(playing) && player.missing_images().length) findImages();
       else showWarnings();
-      document.body.dataset.playing = presets.current();
-      builtIn = presets.isBuiltIn();
+      document.body.dataset.playing = playing;
+      builtIn = presets.isBuiltIn(playing);
       setLimit();
       nextChange = presets.changeAfter();
       photo = 5; // after the blend from the last preset
@@ -222,7 +237,7 @@ function tick(now) {
     const passed = Math.min((now - previous) / 1000, 0.1);
     if ((photo -= passed) <= 0) {
       photo = Infinity;
-      presets.photograph($("canvas"));
+      presets.photograph(playing, $("canvas"));
     }
     if (settings.auto && (nextChange -= passed) <= 0) {
       nextChange = presets.changeAfter(); // in case there is no other preset

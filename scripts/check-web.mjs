@@ -67,17 +67,28 @@ try {
   let asked; // answers what the page asks other sites for
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
-    if (m.id) waiting.get(m.id)?.(m);
+    if (m.id) {
+      waiting.get(m.id)?.(m);
+      waiting.delete(m.id);
+    }
     if (m.method === "Fetch.requestPaused") asked(m.params);
     if (m.method === "Runtime.exceptionThrown") problems.push(m.params.exceptionDetails.exception?.description);
     if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") problems.push(m.params.args.map((a) => a.value).join(" "));
     if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && !harmless.test(m.params.entry.text)) problems.push(m.params.entry.text);
   };
+  // without this, the script would wait for ever for answers from a browser that has gone
+  ws.onclose = () => {
+    for (const answer of waiting.values()) answer({ error: { message: "Chromium stopped" } });
+  };
   const send = (method, params = {}) => new Promise((done, fail) => {
     waiting.set(++id, (m) => (m.error ? fail(new Error(m.error.message)) : done(m.result)));
     ws.send(JSON.stringify({ id, method, params }));
   });
-  const run = async (expression) => (await send("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true, returnByValue: true })).result.value;
+  const run = async (expression) => {
+    const { result, exceptionDetails: wrong } = await send("Runtime.evaluate", { expression, userGesture: true, awaitPromise: true, returnByValue: true });
+    if (wrong) throw new Error(`${wrong.exception?.description ?? wrong.text}\nin ${expression}`);
+    return result.value;
+  };
   await Promise.all([send("Runtime.enable"), send("Log.enable"), send("Page.enable")]);
   const url = new URL("/?seed=1&every=1&classic", address ?? `http://127.0.0.1:${server.address().port}`).href;
 
@@ -92,6 +103,11 @@ try {
   };
 
   mkdirSync(outDir, { recursive: true });
+  const shoot = async (name) => {
+    const { data } = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
+    return data;
+  };
   // as in a browser without WebGPU, then on a computer without a usable GPU
   for (const [name, source, reason] of [
     ["No WebGPU", `Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined })`, "turned off in this browser"],
@@ -101,8 +117,7 @@ try {
     await send("Page.navigate", { url });
     await until(`document.getElementById("unsupported")?.checkVisibility() && document.getElementById("start").hidden
       && document.getElementById("reason").textContent.includes("${reason}")`, `the error page for ${name}`);
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
+    await shoot(name);
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     console.log(`${name}: explained`);
   }
@@ -110,10 +125,6 @@ try {
   await send("Page.navigate", { url });
   await until(`document.readyState === "complete"`, "the page");
   await run(`document.getElementById("auto").click(); document.getElementById("go").click()`);
-  const shoot = async (name) => {
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
-  };
   const click = (id) => run(`document.getElementById("${id}").click()`);
   const press = (key) => run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", bubbles: true, cancelable: true }))`);
 
@@ -122,8 +133,7 @@ try {
     await run(`document.querySelector(${JSON.stringify(`[data-preset="${name}"]`)}).click();
       document.body.dataset.goal = +document.body.dataset.frames + 15;`);
     await until(`document.body.dataset.playing === ${JSON.stringify(name)} && +document.body.dataset.frames > +document.body.dataset.goal`, `${name} to play`, 60_000);
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
+    const data = await shoot(name);
     // decode in the page, away from the toolbar at the bottom
     const lit = await run(`(async () => {
       const image = await createImageBitmap(new Blob([Uint8Array.from(atob("${data}"), (c) => c.charCodeAt(0))]));
@@ -151,8 +161,7 @@ try {
     await run(`${set} { const g = document.getElementById("glow"); g.checked = true; g.dispatchEvent(new Event("change")); }
       document.body.dataset.goal = +document.body.dataset.frames + 10`);
     await until(`+document.body.dataset.frames > +document.body.dataset.goal`, `${name} to draw`);
-    const { data } = await send("Page.captureScreenshot", { format: "png" });
-    writeFileSync(join(outDir, `${name}.png`), Buffer.from(data, "base64"));
+    await shoot(name);
     console.log(`${name}: draws`);
   }
 
@@ -175,7 +184,18 @@ try {
   await search("");
   await click("only-favourites");
   await until(`${listed} === 1`, "the list to show only the favourite");
+  // taking the last star away leaves the keyboard somewhere useful
+  await run(`document.querySelector("#presets .star").focus(); document.activeElement.click()`);
+  await until(`${listed} === 0 && document.activeElement.id === "only-favourites"`, "the list to have no favourites");
   await click("only-favourites");
+  await run(`document.querySelector("#presets .star").click()`);
+  // only one preset is marked as current, even if the list left out the last one
+  await run(`document.querySelectorAll("#presets .card")[1].click()`);
+  await search("rainy WIN");
+  await click("next-preset");
+  await search("");
+  if (await run(`document.querySelectorAll("#presets [aria-current]").length`) !== 1) throw new Error("not exactly one preset is marked as current");
+  await until(`document.body.dataset.playing === document.querySelector("#presets [aria-current]").dataset.preset`, "the marked preset to play");
   const before = await run(`document.body.dataset.playing`);
   await click("next-preset");
   await until(`document.body.dataset.playing !== ${JSON.stringify(before)}`, "the next preset");
@@ -204,6 +224,8 @@ try {
   const tree = (...paths) => JSON.stringify({ tree: paths.map((path) => ({ path, type: "blob" })) });
   const answers = {
     "api.github.com/repos/someone/some-pack/git/trees/HEAD": tree("README.md", "A/One.milk", "B/Two #2.milk"),
+    "api.github.com/repos/someone/MilkDroxide/git/trees/HEAD": tree("Same name.milk"),
+    "raw.githubusercontent.com/someone/MilkDroxide/HEAD/Same%20name.milk": milk,
     "api.github.com/repos/projectM-visualizer/presets-milkdrop-texture-pack/git/trees/HEAD": tree("textures/Bark.png"),
     "raw.githubusercontent.com/someone/some-pack/HEAD/A/One.milk": milk,
     "raw.githubusercontent.com/someone/some-pack/HEAD/B/Two%20%232.milk": milk,
@@ -220,7 +242,8 @@ try {
       responseHeaders: [{ name: "Access-Control-Allow-Origin", value: "*" }],
     });
   };
-  await send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
+  // from here on, because the page can choose one of these presets again by itself
+  await send("Fetch.enable", { patterns: [{ urlPattern: "https://api.github.com/*" }, { urlPattern: "https://raw.githubusercontent.com/*" }] });
   const dropLink = (link) => run(`{
     const data = new DataTransfer();
     data.setData("text/uri-list", "${link}");
@@ -240,15 +263,26 @@ try {
   await until(`document.body.dataset.playing !== "${first}" && ${inPack}`, "the other preset in the pack");
   await click("get-presets");
   await shoot("Add presets");
-  await run(`document.querySelector('[data-pack="https://github.com/someone/some-pack"]').click()`);
+  await run(`document.querySelector('[data-pack="https://github.com/someone/some-pack"]').focus(); document.activeElement.click()`);
+  if (await run(`document.activeElement.id`) !== "address") throw new Error("removing a pack loses the keyboard's place");
   await click("get-presets");
   await until(`${listed} > 2 && document.getElementById("pack").hidden`, "the pack to go");
+  // going back from a preset that has gone
+  const gone = await run(`document.body.dataset.playing`);
+  await click("next-preset");
+  await until(`document.body.dataset.playing !== ${JSON.stringify(gone)}`, "a preset after the pack has gone");
+  await click("previous-preset");
+  await until(`!${inPack}`, "a preset from before the pack");
+  // a pack with the name of the built-in one
+  await dropLink("https://github.com/someone/MilkDroxide");
+  await until(`document.body.dataset.playing.includes("/someone/MilkDroxide/") && document.body.dataset.limit === "60"`, "a pack with a name in use");
+  await run(`document.querySelector('[data-pack="https://github.com/someone/MilkDroxide"]').click()`);
+  await until(`${listed} > 2`, "the built-in presets to stay");
   await press("Escape");
   await dropLink("https://github.com/someone/other/blob/main/Three.milk");
   await until(`document.body.dataset.playing.endsWith("/someone/other/main/Three.milk")`, "a single preset from GitHub");
   await dropLink("https://example.com/pack");
   await until(`document.getElementById("status").textContent.includes("only from addresses on github.com")`, "other addresses to be refused");
-  await send("Fetch.disable");
   console.log("presets from GitHub: work");
 
   // a list of two short tones, and a file that is not music
@@ -360,6 +394,28 @@ try {
   await shoot("Presets on a phone");
   if (await run(`document.documentElement.scrollWidth > innerWidth`)) throw new Error("the page is too wide for a phone");
   console.log("phone: works");
+
+  // a pack from an earlier visit that GitHub does not give at first
+  await run(`{
+    const saved = JSON.parse(localStorage.getItem("milkdroxide"));
+    Object.assign(saved, { packs: [{ name: "some-pack", url: "https://github.com/someone/some-pack" }], pack: "some-pack" });
+    localStorage.setItem("milkdroxide", JSON.stringify(saved));
+  }`);
+  const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `{ const real = fetch; globalThis.fetch = (url, ...rest) => /github/.test(url) ? Promise.reject(new Error("offline")) : real(url, ...rest); globalThis.online = () => { globalThis.fetch = real; }; }`,
+  });
+  await send("Page.navigate", { url });
+  await until(`document.readyState === "complete" && document.getElementById("start").checkVisibility()`, "the page without GitHub");
+  await click("go");
+  await until(`document.getElementById("status").textContent.includes("GitHub cannot be reached")`, "the pack to fail");
+  await press("l");
+  await until(`${listed} > 2`, "the other presets to be listed without the pack");
+  await until(`document.body.dataset.playing`, "the first preset without the pack", 60_000);
+  await run(`online()`);
+  await dropLink("https://github.com/someone/some-pack");
+  await until(`${inPack} && ${listed} === 2`, "the pack to load after all");
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  console.log("pack that was out of reach: loads later");
   if (problems.length) throw new Error(problems.join("\n"));
 } catch (e) {
   console.error(`FAILED: ${e.message}`);
