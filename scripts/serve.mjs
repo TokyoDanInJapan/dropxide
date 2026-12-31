@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 
 const root = join(import.meta.dirname, "../web");
-// the same headers as the published page
-const headers = await readFile(join(root, "_headers"), "utf8");
+// the same headers as the published page sends with every file
+const [headers] = (await readFile(join(root, "_headers"), "utf8")).split("\n\n");
 const extra = Object.fromEntries([...headers.matchAll(/^\s+([\w-]+): (.+)$/gm)].map(([, key, value]) => [key, value]));
 const types = { ".html": "text/html", ".css": "text/css", ".webp": "image/webp", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm" };
 
