@@ -132,23 +132,27 @@ Chromium enables WebGPU by default only on some Linux GPUs. If the page says tha
 
 ## Publish it
 
-GitHub publishes the page after every change to `main`, once all its checks pass. It needs a Vercel token:
+The page is at https://milkdroxide.hebberd.com, on Cloudflare Workers.
 
-1. Make a token at https://vercel.com/account/tokens, for the team that has the project.
-2. Run `gh secret set VERCEL_TOKEN` and paste the token.
-3. If the project belongs to a team that is not your default one, run `gh variable set VERCEL_SCOPE --body <team>`.
+GitHub publishes it after every change to `main`, once all its checks pass. It needs a Cloudflare token:
 
-When the token expires, the **Publish** job fails. Make a new token, then run the job again.
+1. Make a token at https://dash.cloudflare.com/profile/api-tokens from the **Edit Cloudflare Workers** template. Limit it to your account and to the `hebberd.com` zone.
+2. Run `gh secret set CLOUDFLARE_API_TOKEN` and paste the token.
+3. Run `gh secret set CLOUDFLARE_ACCOUNT_ID` and paste the account ID, which the Cloudflare dashboard shows.
+
+If the token expires, the **Publish** job fails. Make a new token, then run the job again.
 
 You can also publish from your own computer:
 
 ```bash
-npm install --global vercel
-vercel login
+npm install --global wrangler
+wrangler login
 scripts/deploy.sh   # with CHROME set as in "Test it"
 ```
 
-The script builds and tests the page, then publishes it to a Vercel project called `milkdroxide`. Anyone with the address can open the page. The script sends only the finished page and its licence, not the source code. `web/vercel.json` sets the security headers, and `serve.mjs` sends the same ones.
+The script builds and tests the page, then publishes it to a Worker called `milkdroxide`. Anyone with the address can open the page. The script sends only the finished page and its licence, not the source code.
+
+`wrangler.jsonc` sets the address. To publish your own copy, change it to a domain in your Cloudflare account. `web/_headers` sets the security headers, and `serve.mjs` sends the same ones.
 
 ## Test it
 
