@@ -136,9 +136,13 @@ The page is at https://milkdroxide.hebberd.com, on Cloudflare Workers.
 
 GitHub publishes it after every change to `main`, once all its checks pass. It needs a Cloudflare token:
 
-1. Make a token at https://dash.cloudflare.com/profile/api-tokens from the **Edit Cloudflare Workers** template. Limit it to your account and to the `hebberd.com` zone.
+1. In the Cloudflare dashboard, open **Account API tokens** and make a token. Give it the Workers **Editor** role for the `milkdroxide` Worker only.
 2. Run `gh secret set CLOUDFLARE_API_TOKEN` and paste the token.
 3. Run `gh secret set CLOUDFLARE_ACCOUNT_ID` and paste the account ID, which the Cloudflare dashboard shows.
+
+If the **Publish** job cannot update the domain, also give the token **Workers Routes: Write** for the `hebberd.com` zone only.
+
+A token for one Worker cannot make a new one. To publish your own copy for the first time, use `wrangler login` and `scripts/deploy.sh` as shown below. Then make the token.
 
 If the token expires, the **Publish** job fails. Make a new token, then run the job again.
 
@@ -152,7 +156,7 @@ scripts/deploy.sh   # with CHROME set as in "Test it"
 
 The script builds and tests the page, then publishes it to a Worker called `milkdroxide`. Anyone with the address can open the page. The script sends only the finished page and its licence, not the source code.
 
-`wrangler.jsonc` sets the address. To publish your own copy, change it to a domain in your Cloudflare account. `web/_headers` sets the security headers, and `serve.mjs` sends the same ones.
+`wrangler.jsonc` sets the address. To publish your own copy, change it to a domain in your Cloudflare account. `web/_headers` sets the security headers, and `serve.mjs` sends the same ones. `web/_headers` also stops Cloudflare from adding its own scripts to the page.
 
 ## Test it
 
