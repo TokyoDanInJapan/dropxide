@@ -89,16 +89,16 @@ jobs:
     timeout-minutes: 10
     environment:
       name: production
-      url: https://milkdroxide.vercel.app
+      url: https://milkdroxide.hebberd.com
     env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE }}
-      VERCEL_TELEMETRY_DISABLED: 1
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: false
     steps:
-      - name: Look for the Vercel token
+      - name: Look for the Cloudflare secrets
         run: |
-          if [ -z "$VERCEL_TOKEN" ]; then
-            echo "::error::Add a repository secret called VERCEL_TOKEN to publish the page. README.md explains how."
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add repository secrets called CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to publish the page. README.md explains how."
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,5 +111,5 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: npm install --global --ignore-scripts vercel@69.10.0
+      - run: npm install --global --ignore-scripts wrangler@4.177.0
       - run: scripts/deploy.sh --built
